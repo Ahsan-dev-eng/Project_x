@@ -11,3 +11,9 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+
+.swal-wide {
+    width: 600px !important;
+    max-width: 90% !important;
+    padding: 20px !important;
+}
