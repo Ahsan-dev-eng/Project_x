@@ -1,9 +1,8 @@
 /* eslint-disable no-undef */ // Temporary directive to bypass no-undef if ESLint misbehaves
-import React, { useEffect, useState, useCallback } from 'react';
-import axios from 'axios';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
     Container,
-    Grid,
+    GridLegacy as Grid,
     Typography,
     Box,
     CircularProgress,
@@ -19,6 +18,8 @@ import {
 } from '@mui/material';
 import DoctorsInfo from '../Shared/DoctorsInfo/DoctorsInfo';
 import debounce from 'lodash.debounce';
+import api from '../../services/api';
+import endpoints from '../../services/endpoints';
 import Navigations from '../Shared/Navigations/Navigations';
 import Chatbot from '../Home/Banner/Chatbot';
 
@@ -37,8 +38,6 @@ const Doctors = () => {
     const [totalPages, setTotalPages] = useState(1);
     const [totalDoctors, setTotalDoctors] = useState(0);
     const [specializationsList, setSpecializationsList] = useState([]);
-    const [rawResponse, setRawResponse] = useState(null);
-    const [lastFilters, setLastFilters] = useState(null);
     const [specializationsLoading, setSpecializationsLoading] = useState(true);
 
     // Log to confirm handlePageChange is defined
@@ -53,7 +52,7 @@ const Doctors = () => {
         const fetchSpecializations = async () => {
             try {
                 setSpecializationsLoading(true);
-                const response = await axios.get('http://localhost:3001/doctor_info/specializations');
+                const response = await api.get(endpoints.doctorSpecializations);
                 console.log('Specializations fetched:', response.data);
                 setSpecializationsList(response.data);
                 setSpecializationsLoading(false);
@@ -70,37 +69,29 @@ const Doctors = () => {
     }, []);
 
     // Debounced function to fetch doctors with filters
-    const fetchDoctors = useCallback(
-        debounce(async (filters, ignoreFilters = false) => {
+    const fetchDoctors = useMemo(
+        () => debounce(async (filters) => {
             try {
                 setLoading(true);
-                console.log('Fetching doctors with filters:', filters, 'Ignore filters:', ignoreFilters);
-                const params = ignoreFilters
-                    ? { page: filters.page, limit: 6 }
-                    : {
-                          search: filters.search || undefined,
-                          minPrice: filters.minPrice ? parseFloat(filters.minPrice) : undefined,
-                          maxPrice: filters.maxPrice ? parseFloat(filters.maxPrice) : undefined,
-                          minRating: filters.minRating || undefined,
-                          specializations: filters.specializations || undefined,
-                          availability: filters.availability || undefined,
-                          sort: filters.sort || undefined,
-                          page: filters.page,
-                          limit: 6,
-                      };
-                const response = await axios.get('http://localhost:3001/doctor_info', { params });
+                console.log('Fetching doctors with filters:', filters);
+                const params = {
+                    search: filters.search || undefined,
+                    minPrice: filters.minPrice ? parseFloat(filters.minPrice) : undefined,
+                    maxPrice: filters.maxPrice ? parseFloat(filters.maxPrice) : undefined,
+                    minRating: filters.minRating || undefined,
+                    specializations: filters.specializations || undefined,
+                    availability: filters.availability || undefined,
+                    sort: filters.sort || undefined,
+                    page: filters.page,
+                    limit: 6,
+                };
+                const response = await api.get(endpoints.doctors, { params });
                 console.log('API Response:', response.data);
-                setRawResponse(response.data);
-                setLastFilters(params);
                 const doctors = Array.isArray(response.data.doctors) ? response.data.doctors : [];
                 setDoctorInfo(doctors);
                 setTotalPages(response.data.pages || 1);
                 setTotalDoctors(response.data.total || 0);
-                if (doctors.length === 0) {
-                    setError('No doctors match the current filters. Try resetting filters or checking filter values.');
-                } else {
-                    setError('');
-                }
+                setError('');
                 setLoading(false);
             } catch (err) {
                 console.error('Error fetching doctors:', {
@@ -113,8 +104,6 @@ const Doctors = () => {
                 setDoctorInfo([]);
                 setTotalPages(1);
                 setTotalDoctors(0);
-                setRawResponse(err.response?.data || { error: err.message });
-                setLastFilters(params);
                 setLoading(false);
             }
         }, 500),
@@ -136,6 +125,10 @@ const Doctors = () => {
             });
         }
     }, [search, minPrice, maxPrice, minRating, specializations, availability, sort, page, fetchDoctors, specializationsLoading]);
+
+    useEffect(() => {
+        return () => fetchDoctors.cancel();
+    }, [fetchDoctors]);
 
     // Handler for search input
     const handleSearchChange = (e) => {

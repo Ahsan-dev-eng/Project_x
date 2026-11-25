@@ -16,7 +16,7 @@ import { red } from '@mui/material/colors';
 import FavoriteIcon from '@mui/icons-material/Favorite';
 import ShareIcon from '@mui/icons-material/Share';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import Swal from 'sweetalert2';
+import swal from '../../../services/notification';
 
 const labels = {
     0.5: 'Useless',
@@ -63,16 +63,37 @@ const ReviewInfo = ({ reviewInfo, index }) => {
         setLiked(!liked);
     };
 
-    const handleShareClick = () => {
-        const reviewUrl = `${window.location.origin}/reviews#${reviewInfo._id}`;
-        navigator.clipboard.writeText(reviewUrl);
-        Swal.fire({
-            title: 'Link Copied!',
-            text: 'Review link copied to clipboard.',
-            icon: 'success',
-            confirmButtonColor: '#3085d6',
-            customClass: { popup: 'swal-wide' },
-        });
+    const handleShareClick = async () => {
+        const reviewUrl = `${window.location.origin}${window.location.pathname}#${reviewInfo._id || ''}`;
+
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(reviewUrl);
+            } else {
+                const textArea = document.createElement('textarea');
+                textArea.value = reviewUrl;
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+            }
+
+            await swal.fire({
+                title: 'Link Copied!',
+                text: 'Review link copied to clipboard.',
+                icon: 'success',
+                confirmButtonColor: '#3085d6',
+                customClass: { popup: 'swal-wide' },
+            });
+        } catch (error) {
+            console.error('Unable to copy review link:', error);
+            await swal.fire({
+                title: 'Unable to Copy Link',
+                text: 'Please copy the link from your browser address bar.',
+                icon: 'error',
+                confirmButtonColor: '#d33',
+            });
+        }
     };
 
     const getInitials = (name) => {
@@ -88,6 +109,7 @@ const ReviewInfo = ({ reviewInfo, index }) => {
 
     return (
         <Card
+            id={reviewInfo._id}
             sx={{
                 maxWidth: 345,
                 borderRadius: 3,
@@ -148,7 +170,7 @@ const ReviewInfo = ({ reviewInfo, index }) => {
                 <IconButton aria-label="share" onClick={handleShareClick}>
                     <ShareIcon />
                 </IconButton>
-                {reviewInfo.feedback.length > 100 && (
+                {(reviewInfo.feedback || '').length > 100 && (
                     <ExpandMore
                         expand={expanded}
                         onClick={handleExpandClick}

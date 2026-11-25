@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Container, Grid, Typography, Box, CircularProgress } from '@mui/material';
-import axios from 'axios';
+import { Container, GridLegacy as Grid, Typography, Box, CircularProgress } from '@mui/material';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import ReviewInfo from './ReviewInfo';
-import Navigations from '../../Shared/Navigations/Navigations';
-import Footer from '../../Shared/Footer/Footer';
 
 const Reviews = () => {
     const [reviewInfo, setReviewInfo] = useState([]);
@@ -13,9 +12,10 @@ const Reviews = () => {
     useEffect(() => {
         const fetchReviews = async () => {
             try {
-                const response = await axios.get('http://localhost:3001/reviews');
-                console.log(`Fetched ${response.data.length} reviews`);
-                setReviewInfo(response.data);
+                const response = await api.get(endpoints.reviews);
+                const reviews = Array.isArray(response.data) ? response.data : [];
+                console.log(`Fetched ${reviews.length} reviews`);
+                setReviewInfo(reviews);
                 setError('');
             } catch (err) {
                 console.error('Error fetching reviews:', err);
@@ -61,7 +61,7 @@ const Reviews = () => {
                             <Grid item xs={12} sm={6} md={4} key={info._id}>
                                 <Box
                                     sx={{
-                                        transform: `rotate(${Math.random() * 10 - 5}deg) translate(${Math.random() * 10 - 5}px, ${Math.random() * 10 - 5}px)`,
+                                        transform: `rotate(${(index % 3 - 1) * 2}deg) translateX(${(index % 2) * 3}px)`,
                                         transition: 'transform 0.3s ease',
                                         '&:hover': {
                                             transform: 'rotate(10deg) translate(0, 0)',

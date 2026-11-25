@@ -1,8 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import axios from 'axios';
 import {
     Container,
-    Grid,
+    GridLegacy as Grid,
     Typography,
     Box,
     CircularProgress,
@@ -19,17 +18,18 @@ import {
     Button,
 } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
+import api from '../../services/api';
+import endpoints from '../../services/endpoints';
 import MedicineInfo from '../Shared/MedicineInfo/MedicineInfo';
 import Navigations from '../Shared/Navigations/Navigations';
 import Footer from '../Shared/Footer/Footer';
-import { Chat } from '@mui/icons-material';
 import Chatbot from '../Home/Banner/Chatbot';
 
 const ITEMS_PER_PAGE = 12;
 
 const fetchMedicines = async (params) => {
     try {
-        const response = await axios.get('http://localhost:3001/medicine_info', { params });
+        const response = await api.get(endpoints.medicines, { params });
         console.log('API Response:', response.data);
         return {
             medicines: Array.isArray(response.data.medicines) ? response.data.medicines : [],

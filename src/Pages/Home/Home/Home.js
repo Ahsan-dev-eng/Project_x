@@ -6,11 +6,13 @@ import Chatbot from '../Banner/Chatbot';
 import Medicines from '../medicines/medicines';
 import Reviews from '../Review/Reviews';
 import Utilities from '../Utilities/Utilities';
+import Hero from '../../../components/layout/Hero';
 
 const Home = () => {
     return (
         <Box>
             <Navigations />
+            <Hero />
             <Chatbot />
             <Medicines />
             <Utilities />

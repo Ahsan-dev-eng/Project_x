@@ -7,19 +7,20 @@ import {
     CircularProgress,
     Alert,
     Box,
-    Grid,
+    GridLegacy as Grid,
     Card,
     CardContent,
     Chip,
 } from '@mui/material';
-import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 import { Description as InvoiceIcon, CreditCard, Delete as DeleteIcon } from '@mui/icons-material';
-import axios from 'axios';
-import Swal from 'sweetalert2';
+import swal from '../../../services/notification';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import useAuth from '../../../Hooks/useAuth';
 import Footer from '../../Shared/Footer/Footer';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
+import { payForOrder } from '../../../services/payments';
 
 const Orders = () => {
     const { user, token, isLoading: authLoading, authError } = useAuth();
@@ -37,9 +38,7 @@ const Orders = () => {
         }
         setLoading(true);
         try {
-            const response = await axios.get(`http://localhost:3001/orders/${user.email}`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            const response = await api.get(endpoints.ordersByUser(user.email));
             console.log('API Response:', response.data);
             const orders = Array.isArray(response.data) ? response.data : [];
             orders.forEach((order, index) => {
@@ -76,7 +75,7 @@ const Orders = () => {
     const handleCancelNow = useCallback(
         async (id, status) => {
             if (status === 'Paid' || status === 'Shipped') {
-                await Swal.fire({
+                await swal.fire({
                     title: 'Cannot Cancel!',
                     text: `Cannot cancel a ${status} order.`,
                     icon: 'error',
@@ -90,7 +89,7 @@ const Orders = () => {
                 return;
             }
 
-            const result = await Swal.fire({
+            const result = await swal.fire({
                 title: 'Are you sure?',
                 text: "You won't be able to revert this!",
                 icon: 'warning',
@@ -104,11 +103,9 @@ const Orders = () => {
 
             if (result.isConfirmed) {
                 try {
-                    const response = await axios.delete(`http://localhost:3001/orders/${id}`, {
-                        headers: { Authorization: `Bearer ${token}` },
-                    });
+                    const response = await api.delete(endpoints.orderById(id));
                     console.log('Delete Response:', response.data);
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Cancelled!',
                         text: 'Your order has been cancelled.',
                         icon: 'success',
@@ -122,7 +119,7 @@ const Orders = () => {
                     setOrdersInfo(ordersInfo.filter((order) => order._id !== id));
                 } catch (err) {
                     console.error('Error cancelling order:', err);
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Error!',
                         text: err.response?.status === 404
                             ? 'Order not found'
@@ -138,15 +135,16 @@ const Orders = () => {
                 }
             }
         },
-        [ordersInfo, token]
+        [ordersInfo]
     );
 
     const handleMakePayment = useCallback(
         async (orderId) => {
-            if (!orderId || !/^[0-9a-fA-F]{24}$/.test(orderId)) {
-                await Swal.fire({
+            const order = ordersInfo.find((item) => item._id === orderId);
+            if (!order) {
+                await swal.fire({
                     title: 'Error!',
-                    text: 'Invalid order ID. Please try again.',
+                    text: 'Order not found. Please refresh and try again.',
                     icon: 'error',
                     timer: 3000,
                     showConfirmButton: false,
@@ -158,24 +156,52 @@ const Orders = () => {
                 return;
             }
 
-            const result = await Swal.fire({
+            const result = await swal.fire({
                 title: 'Proceed to Payment?',
-                text: 'You will be redirected to the payment page.',
+                text: `Pay $${Number(order.total_price).toFixed(2)} for order ${orderId}?`,
                 icon: 'question',
                 showCancelButton: true,
                 confirmButtonColor: '#3085d6',
                 cancelButtonColor: '#d33',
-                confirmButtonText: 'Yes, proceed!',
+                confirmButtonText: 'Yes, pay!',
                 background: '#f0fff4',
                 iconColor: '#1976d2',
             });
 
-            if (result.isConfirmed) {
-                console.log('Navigating to payment for order ID:', orderId);
-                navigate('/makepayment', { state: { orderId } });
+            if (!result.isConfirmed) return;
+
+            try {
+                await payForOrder(order, user.email);
+                setOrdersInfo((currentOrders) => currentOrders.map((item) => (
+                    item._id === orderId ? { ...item, status: 'Paid' } : item
+                )));
+                await swal.fire({
+                    title: 'Payment Successful!',
+                    text: `Payment for order ${orderId} was processed successfully.`,
+                    icon: 'success',
+                    timer: 3000,
+                    showConfirmButton: false,
+                    toast: true,
+                    position: 'top-end',
+                    background: '#f0fff4',
+                    iconColor: '#2e7d32',
+                });
+            } catch (err) {
+                console.error('Error paying for order:', err);
+                await swal.fire({
+                    title: 'Payment Failed',
+                    text: err.response?.data?.error || err.message || 'Failed to process payment.',
+                    icon: 'error',
+                    timer: 3000,
+                    showConfirmButton: false,
+                    toast: true,
+                    position: 'top-end',
+                    background: '#f0fff4',
+                    iconColor: '#d33',
+                });
             }
         },
-        [navigate]
+        [ordersInfo, user.email]
     );
 
     const generatePDF = (order, logoBase64 = null) => {
@@ -357,7 +383,7 @@ const Orders = () => {
     const generateInvoice = (order) => {
         if (!order) {
             console.error('Cannot generate invoice: No order data');
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: 'Invalid order data.',
                 icon: 'error',
@@ -375,7 +401,7 @@ const Orders = () => {
         const doc = generatePDF(order);
         if (doc) {
             doc.save(`MediMart_Invoice_${order._id}.pdf`);
-            Swal.fire({
+            swal.fire({
                 title: 'Invoice Generated!',
                 text: 'Your invoice has been downloaded.',
                 icon: 'success',
@@ -430,7 +456,7 @@ const Orders = () => {
                         variant="contained"
                         color="success"
                         startIcon={<CreditCard />}
-                        onClick={() => navigate('/makepayment')}
+                        onClick={() => navigate('/dashboard/makepayment')}
                         sx={{
                             px: 3,
                             borderRadius: 2,
@@ -515,7 +541,7 @@ const Orders = () => {
                             variant="contained"
                             color="success"
                             startIcon={<CreditCard />}
-                            onClick={() => navigate('/makepayment')}
+                            onClick={() => navigate('/dashboard/makepayment')}
                             sx={{
                                 mt: 2,
                                 px: 3,

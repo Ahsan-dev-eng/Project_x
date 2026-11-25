@@ -6,7 +6,7 @@ import {
     CardContent,
     Button,
     Container,
-    Grid,
+    GridLegacy as Grid,
     Chip,
     TextField,
     Select,
@@ -23,16 +23,13 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import PersonIcon from '@mui/icons-material/Person';
 import LinkIcon from '@mui/icons-material/Link';
 import SearchIcon from '@mui/icons-material/Search';
-import Slider from 'react-slick';
-import 'slick-carousel/slick/slick.css';
-import 'slick-carousel/slick/slick-theme.css';
-import './Utilities.css';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import useAuth from '../../../Hooks/useAuth';
-import { Navigate, useLocation } from 'react-router-dom';
+
 
 const Utilities = () => {
-    const { user, token, isLoading: authLoading, authError } = useAuth();
-    const location = useLocation();
+    const { token } = useAuth();
     const [articles, setArticles] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -46,11 +43,8 @@ const Utilities = () => {
     useEffect(() => {
         const fetchCategories = async () => {
             try {
-                const response = await fetch('http://localhost:3001/categories');
-                if (!response.ok) {
-                    throw new Error(`HTTP error! Status: ${response.status}`);
-                }
-                const data = await response.json();
+                const response = await api.get(endpoints.categories);
+                const data = response.data;
                 setCategories(Array.isArray(data) ? data : []);
                 console.log('Categories fetched:', data);
             } catch (err) {
@@ -59,50 +53,36 @@ const Utilities = () => {
             }
         };
 
-        if (!authLoading && user?.email && token) {
-            fetchCategories();
-        }
-    }, [authLoading, user?.email, token]);
+        fetchCategories();
+    }, []);
 
     useEffect(() => {
         const fetchArticles = async () => {
             setLoading(true);
             setError('');
             try {
-                let url = 'http://localhost:3001/articles';
-                let params = { page, limit: 4, sortBy };
+                const path = searchQuery ? endpoints.articleSearch : endpoints.articles;
+                const params = searchQuery
+                    ? { q: searchQuery }
+                    : { page, limit: 4, sortBy };
                 if (category) params.category = category;
-                if (searchQuery) {
-                    url = 'http://localhost:3001/articles/search';
-                    params = { q: searchQuery };
-                }
 
-                const response = await fetch(url + '?' + new URLSearchParams(params), {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                if (!response.ok) {
-                    throw new Error(`HTTP error! Status: ${response.status}`);
-                }
-                const data = await response.json();
-                console.log('Articles fetched:', data);
+                const response = await api.get(path, { params });
+                const data = response.data;
                 const fetchedArticles = searchQuery ? (Array.isArray(data) ? data : []) : (data.articles || []);
                 setArticles(fetchedArticles);
                 setTotalPages(searchQuery ? 1 : data.pages || 1);
                 setLoading(false);
             } catch (err) {
-                console.error('Error fetching articles:', err.message);
-                setError(err.message || 'Failed to load articles.');
+                console.error('Error fetching articles:', err.message || err);
+                setError(err.userMessage || err.response?.data?.error || err.message || 'Failed to load articles.');
                 setArticles([]);
                 setLoading(false);
             }
         };
 
-        if (!authLoading && user?.email && token) {
-            fetchArticles();
-        } else {
-            console.log('Waiting for authentication, authLoading:', authLoading, 'user:', user?.email, 'token:', !!token);
-        }
-    }, [page, category, sortBy, searchQuery, authLoading, user?.email, token]);
+        fetchArticles();
+    }, [page, category, sortBy, searchQuery, token]);
 
     const handleSearch = (e) => {
         e.preventDefault();
@@ -123,32 +103,6 @@ const Utilities = () => {
         setPage(1);
     };
 
-    const sliderSettings = {
-        dots: true,
-        infinite: true,
-        speed: 500,
-        slidesToShow: 1,
-        slidesToScroll: 1,
-        autoplay: true,
-        autoplaySpeed: 3000,
-        arrows: true,
-        adaptiveHeight: true,
-    };
-
-    if (authLoading) {
-        return (
-            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', bgcolor: '#f5f5f5' }}>
-                <CircularProgress color="primary" />
-                <Typography sx={{ ml: 2, color: 'text.secondary' }}>Authenticating...</Typography>
-            </Box>
-        );
-    }
-
-    if (!user?.email || !token) {
-        console.log('Redirecting to /login from /utilities, user:', user?.email, 'token:', !!token);
-        return <Navigate to="/login" state={{ from: location }} replace />;
-    }
-
     if (loading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh', bgcolor: '#f5f5f5' }}>
@@ -158,11 +112,11 @@ const Utilities = () => {
         );
     }
 
-    if (error || authError) {
+    if (error) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh', bgcolor: '#f5f5f5' }}>
                 <Alert severity="error" sx={{ maxWidth: '600px', width: '100%' }}>
-                    {error || authError}
+                    {error}
                 </Alert>
             </Box>
         );
@@ -190,67 +144,71 @@ const Utilities = () => {
                         Featured Research Articles
                     </Typography>
                     {articles.length > 0 ? (
-                        <Slider {...sliderSettings}>
+                        <Box
+                            sx={{
+                                display: 'grid',
+                                gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
+                                gap: 3,
+                                px: { xs: 0, sm: 1 },
+                            }}
+                        >
                             {articles.slice(0, 3).map((article) => (
-                                <Box key={article._id} sx={{ px: 3 }}>
-                                    <Card
-                                        sx={{
-                                            maxWidth: 900,
-                                            mx: 'auto',
-                                            boxShadow: '0 6px 24px rgba(0,0,0,0.15)',
-                                            borderRadius: 4,
-                                            bgcolor: 'white',
-                                            overflow: 'hidden',
-                                            transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                                            '&:hover': {
-                                                transform: 'scale(1.02)',
-                                                boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
-                                            },
-                                        }}
-                                    >
-                                        <CardMedia
-                                            component="img"
-                                            height="350"
-                                            image={article.image_url || 'https://via.placeholder.com/900x350?text=Featured+Article'}
-                                            alt={article.title}
-                                            sx={{ objectFit: 'cover', borderTopLeftRadius: 4, borderTopRightRadius: 4 }}
-                                        />
-                                        <CardContent sx={{ p: 4 }}>
-                                            <Typography
-                                                variant="h5"
-                                                sx={{ fontWeight: 700, mb: 2, color: 'text.primary', lineHeight: 1.4 }}
-                                            >
-                                                {article.title}
-                                            </Typography>
-                                            <Typography
-                                                variant="body2"
-                                                color="text.secondary"
-                                                sx={{ mb: 3, lineHeight: 1.6, maxHeight: '4.8em', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                                            >
-                                                {article.abstract.substring(0, 200)}...
-                                            </Typography>
-                                            <Button
-                                                variant="contained"
-                                                startIcon={<LinkIcon />}
-                                                href={article.url || '#'}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                sx={{
-                                                    textTransform: 'none',
-                                                    bgcolor: '#1e40af',
-                                                    '&:hover': { bgcolor: '#1e3a8a', transform: 'scale(1.05)' },
-                                                    transition: 'all 0.2s ease',
-                                                    px: 3,
-                                                    py: 1,
-                                                }}
-                                            >
-                                                Read Full Article
-                                            </Button>
-                                        </CardContent>
-                                    </Card>
-                                </Box>
+                                <Card
+                                    key={article._id}
+                                    sx={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        overflow: 'hidden',
+                                        transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                                        '&:hover': {
+                                            transform: 'translateY(-4px)',
+                                            boxShadow: '0 10px 30px -8px rgba(15, 23, 42, 0.14)',
+                                        },
+                                    }}
+                                >
+                                    <CardMedia
+                                        component="img"
+                                        height="200"
+                                        image={article.image_url || 'https://via.placeholder.com/900x350?text=Featured+Article'}
+                                        alt={article.title}
+                                        loading="lazy"
+                                        sx={{ objectFit: 'cover' }}
+                                    />
+                                    <CardContent sx={{ p: 3, flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
+                                        <Typography
+                                            variant="h6"
+                                            sx={{ fontWeight: 700, mb: 1, color: 'text.primary', lineHeight: 1.35 }}
+                                        >
+                                            {article.title}
+                                        </Typography>
+                                        <Typography
+                                            variant="body2"
+                                            color="text.secondary"
+                                            sx={{
+                                                mb: 2,
+                                                lineHeight: 1.6,
+                                                flexGrow: 1,
+                                                maxHeight: '4.8em',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                            }}
+                                        >
+                                            {(article.abstract || 'No abstract available.').substring(0, 200)}...
+                                        </Typography>
+                                        <Button
+                                            variant="contained"
+                                            startIcon={<LinkIcon />}
+                                            href={article.url || '#'}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            sx={{ alignSelf: 'flex-start' }}
+                                        >
+                                            Read full article
+                                        </Button>
+                                    </CardContent>
+                                </Card>
                             ))}
-                        </Slider>
+                        </Box>
                     ) : (
                         <Box sx={{ textAlign: 'center', py: 4 }}>
                             <Typography variant="h6" color="text.secondary">

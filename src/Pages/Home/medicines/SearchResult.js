@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import axios from 'axios';
-import { Container, Grid, Typography, Box, CircularProgress, Alert } from '@mui/material';
+import { Container, GridLegacy as Grid, Typography, Box, CircularProgress, Alert } from '@mui/material';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import MedicineInfo from '../../Shared/MedicineInfo/MedicineInfo';
 
 const SearchResults = () => {
@@ -14,11 +15,15 @@ const SearchResults = () => {
         const fetchSearchResults = async () => {
             setLoading(true);
             try {
-                const response = await axios.get('http://localhost:3001/medicine_info/search', {
+                const response = await api.get(endpoints.medicineSearch, {
                     params: { q: query }
                 });
                 console.log('Search results:', response.data);
-                setMedicines(response.data || []);
+                const results = Array.isArray(response.data)
+                    ? response.data
+                    : response.data?.medicines || [];
+                setMedicines(results);
+                setError('');
                 setLoading(false);
             } catch (err) {
                 console.error('Error fetching search results:', err);
@@ -38,7 +43,7 @@ const SearchResults = () => {
     return (
         <Container sx={{ mt: 12, py: 4 }}>
             <Typography variant="h4" align="center" gutterBottom sx={{ fontWeight: 'bold', color: 'primary.main' }}>
-                Search Results for "{decodeURIComponent(query || '')}"
+                Search Results for "{query || ''}"
             </Typography>
             {loading ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', my: 4 }}>
@@ -50,7 +55,7 @@ const SearchResults = () => {
                 </Alert>
             ) : !Array.isArray(medicines) || medicines.length === 0 ? (
                 <Alert severity="info" sx={{ my: 2 }}>
-                    No medicines found for "{decodeURIComponent(query || '')}".
+                    No medicines found for "{query || ''}".
                 </Alert>
             ) : (
                 <Grid container spacing={3} sx={{ mt: 2 }}>

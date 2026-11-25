@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { TextField, Button, Typography, Container, Alert, Box, CircularProgress } from '@mui/material';
-import axios from 'axios';
-import Swal from 'sweetalert2';
-import Navigations from '../../../Shared/Navigations/Navigations';
-import Footer from '../../../Shared/Footer/Footer';
+import swal from '../../../../services/notification';
+import api from '../../../../services/api';
+import endpoints from '../../../../services/endpoints';
 import useAuth from '../../../../Hooks/useAuth';
 import { Navigate } from 'react-router-dom';
 
@@ -32,7 +31,7 @@ const MakeAdmin = () => {
             return;
         }
 
-        const result = await Swal.fire({
+        const result = await swal.fire({
             title: 'Are you sure?',
             text: `You are making ${email} an admin`,
             icon: 'warning',
@@ -47,13 +46,9 @@ const MakeAdmin = () => {
         if (result.isConfirmed) {
             setLoading(true);
             try {
-                const response = await axios.put(
-                    'http://localhost:3001/users/admin',
-                    { email },
-                    { headers: { Authorization: `Bearer ${token}` } }
-                );
+                const response = await api.put(endpoints.makeAdmin, { email });
                 if (response.data.modifiedCount > 0) {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Success!',
                         text: `${email} is now an admin`,
                         icon: 'success',
@@ -68,7 +63,7 @@ const MakeAdmin = () => {
                     setEmail('');
                     setError('');
                 } else {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Error!',
                         text: 'User not found or already an admin',
                         icon: 'error',
@@ -82,7 +77,7 @@ const MakeAdmin = () => {
             } catch (err) {
                 console.error('Error making admin:', err);
                 const errorMessage = err.response?.data?.error || 'Failed to make admin';
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: errorMessage,
                     icon: 'error',

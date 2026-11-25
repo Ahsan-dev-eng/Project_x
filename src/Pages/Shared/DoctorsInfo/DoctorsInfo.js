@@ -1,9 +1,11 @@
-import React, { useCallback } from 'react';
-import { Card, CardMedia, CardContent, Typography, Box, Button } from '@mui/material';
+import React from 'react';
+import { Card, CardMedia, CardContent, Typography, Box, Button, Chip, Stack } from '@mui/material';
 import { Link } from 'react-router-dom';
 import StarIcon from '@mui/icons-material/Star';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
-import Swal from 'sweetalert2';
+import { motion } from 'framer-motion';
+import useReducedMotion from '../../../Hooks/useReducedMotion';
+import { staggerItem } from '../../../theme/motion';
 
 const DoctorsInfo = ({ doctorInfo }) => {
     const {
@@ -15,57 +17,66 @@ const DoctorsInfo = ({ doctorInfo }) => {
         availability,
         department,
         experience,
-        contact,
         hospital,
         consultation_fee,
-        location,
         rating,
     } = doctorInfo;
+    const prefersReducedMotion = useReducedMotion();
 
-    /* const bookAppointment = useCallback(() => {
-        Swal.fire({
-            title: 'Success!',
-            text: `Appointment with Dr. ${name} has been requested.`,
-            icon: 'success',
-            timer: 2000,
-            showConfirmButton: false,
-            toast: true,
-            position: 'top-end',
-            background: '#f0fff4',
-            iconColor: '#2e7d32',
-        });
-    }, [_id, name]);
- */
+    const availabilityDays = Array.isArray(availability) ? availability : [];
+    const isAvailableToday = availabilityDays.includes(
+        new Date().toLocaleDateString('en-US', { weekday: 'long' })
+    );
+
     return (
+        <motion.div
+            variants={staggerItem(prefersReducedMotion)}
+            initial="hidden"
+            animate="show"
+            style={{ height: '100%' }}
+        >
         <Card
             sx={{
-                width: 500,
-                height: 650,
+                height: '100%',
                 display: 'flex',
                 flexDirection: 'column',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                borderRadius: 3,
                 overflow: 'hidden',
-                background: 'linear-gradient(135deg, #ffffff, #f5f7fa)',
-                transition: 'transform 0.3s ease, box-shadow 0.3s ease',
                 '&:hover': {
-                    transform: 'scale(1.05)',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+                    boxShadow: '0 10px 30px -8px rgba(15, 23, 42, 0.14)',
+                    borderColor: 'rgba(15, 118, 110, 0.35)',
                 },
             }}
         >
-            <CardMedia
-                component="img"
-                height="180"
-                image={image || 'https://via.placeholder.com/180?text=No+Image'}
-                alt={name}
-                sx={{
-                    objectFit: 'contain',
-                    p: 2,
-                    bgcolor: 'grey.50',
-                    borderBottom: '1px solid #e0e0e0',
-                }}
-            />
+            <Box sx={{ position: 'relative' }}>
+                <CardMedia
+                    component="img"
+                    height="180"
+                    image={image || 'https://via.placeholder.com/180?text=No+Image'}
+                    alt={name}
+                    loading="lazy"
+                    sx={{
+                        objectFit: 'contain',
+                        p: 2,
+                        bgcolor: 'grey.50',
+                        borderBottom: '1px solid',
+                        borderColor: 'divider',
+                    }}
+                />
+                {isAvailableToday && (
+                    <Chip
+                        label="Available today"
+                        size="small"
+                        color="success"
+                        sx={{
+                            position: 'absolute',
+                            top: 10,
+                            left: 10,
+                            fontWeight: 700,
+                            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.15)',
+                        }}
+                    />
+                )}
+            </Box>
             <CardContent
                 sx={{
                     flexGrow: 1,
@@ -79,13 +90,10 @@ const DoctorsInfo = ({ doctorInfo }) => {
                 <Typography
                     variant="h6"
                     sx={{
-                        fontWeight: 600,
+                        fontWeight: 700,
                         color: 'text.primary',
-                        fontSize: '1.1rem',
-                        lineHeight: 1.3,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        fontSize: '1.05rem',
+                        lineHeight: 1.35,
                     }}
                 >
                      {name}
@@ -93,65 +101,64 @@ const DoctorsInfo = ({ doctorInfo }) => {
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{ fontSize: '0.85rem' }}
                 >
                     <strong>Qualifications:</strong> {qualifications || 'N/A'}
                 </Typography>
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{ fontSize: '0.85rem' }}
                 >
                     <strong>Specializations:</strong> {specializations || 'N/A'}
                 </Typography>
+                <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                        Availability
+                    </Typography>
+                    <Stack
+                        direction="row"
+                        spacing={0.75}
+                        useFlexGap
+                        flexWrap="wrap"
+                        sx={{ mt: 0.5 }}
+                    >
+                        {availabilityDays.length > 0 ? (
+                            availabilityDays.map((day) => (
+                                <Chip
+                                    key={day}
+                                    label={day.slice(0, 3)}
+                                    size="small"
+                                    variant="outlined"
+                                    color="primary"
+                                    sx={{ fontSize: '0.7rem', height: 24 }}
+                                />
+                            ))
+                        ) : (
+                            <Chip label="Not specified" size="small" variant="outlined" />
+                        )}
+                    </Stack>
+                </Box>
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{
-                        fontSize: '0.85rem',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                    }}
-                >
-                    <strong>Availability:</strong> {Array.isArray(availability) && availability.length > 0 ? availability.join(', ') : 'N/A'}
-                </Typography>
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{ fontSize: '0.85rem' }}
                 >
                     <strong>Department:</strong> {department || 'N/A'}
                 </Typography>
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{ fontSize: '0.85rem' }}
                 >
                     <strong>Experience:</strong> {experience ? `${experience} years` : 'N/A'}
                 </Typography>
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
-                >
-                    <strong>Contact:</strong> {contact || 'N/A'}
-                </Typography>
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{ fontSize: '0.85rem' }}
                 >
                     <strong>Hospital:</strong> {hospital || 'N/A'}
-                </Typography>
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
-                >
-                    <strong>Location:</strong> {location || 'N/A'}
                 </Typography>
                 <Typography
                     variant="body2"
@@ -162,34 +169,26 @@ const DoctorsInfo = ({ doctorInfo }) => {
                 </Typography>
                 <Typography
                     variant="h6"
-                    sx={{ mt: 1, mb: 0, color: 'primary.main', fontWeight: 700, fontSize: '1.2rem' }}
+                    sx={{ mt: 'auto', pt: 1, mb: 0, color: 'primary.main', fontWeight: 700, fontSize: '1.2rem' }}
                 >
                     ${consultation_fee?.toFixed(2) || 'N/A'}
                 </Typography>
             </CardContent>
-            <Box sx={{ p: 4, pt: 0, mt: 'auto' }}>
+            <Box sx={{ p: 2, pt: 0 }}>
                 <Button
                     component={Link}
                     to={`/book/${_id}`}
                     variant="contained"
                     color="primary"
                     fullWidth
-                    sx={{
-                        py: 1,
-                        fontWeight: 'medium',
-                        textTransform: 'none',
-                        borderRadius: 2,
-                        '&:hover': {
-                            backgroundColor: 'primary.dark',
-                        },
-                    }}
+                    size="large"
                     startIcon={<EventAvailableIcon />}
-                   /*  onClick={bookAppointment} */
                 >
                     Book Appointment
                 </Button>
             </Box>
         </Card>
+        </motion.div>
     );
 };
 

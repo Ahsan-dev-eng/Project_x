@@ -9,8 +9,7 @@ import {
     Box,
     Card,
     CardMedia,
-    CardContent,
-    Grid,
+    GridLegacy as Grid,
     TextField,
     InputAdornment,
     Table,
@@ -27,122 +26,76 @@ import PhoneOutlined from '@mui/icons-material/PhoneOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
-import axios from 'axios';
-import Swal from 'sweetalert2';
+import swal from '../../services/notification';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { orderSchema } from '../../validation/schemas';
+import api from '../../services/api';
+import endpoints from '../../services/endpoints';
+import { useCart } from '../../Context/CartProvider';
 import useAuth from '../../Hooks/useAuth';
 import Navigations from '../Shared/Navigations/Navigations';
 import Footer from '../Shared/Footer/Footer';
 import Chatbot from '../Home/Banner/Chatbot';
+import { changeCartQuantity } from '../../services/cart';
 
 const Purchase = () => {
-    const { user, token, isLoading: authLoading, authError } = useAuth();
+    const { user, isLoading: authLoading, authError } = useAuth();
+    const { items: cart, refreshCart, updateItems, clearCart } = useCart();
     const navigate = useNavigate();
     const location = useLocation();
-    const [cart, setCart] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const [formData, setFormData] = useState({
-        phoneNumber: '',
-        address: '',
+    const [loadError, setLoadError] = useState('');
+    const [actionError, setActionError] = useState('');
+    const {
+        register,
+        handleSubmit,
+        formState: { errors },
+    } = useForm({
+        resolver: zodResolver(orderSchema),
+        mode: 'onBlur',
+        defaultValues: { phoneNumber: '', address: '' },
     });
-    const [formErrors, setFormErrors] = useState({
-        phoneNumber: '',
-        address: '',
-    });
+
     const [voucherCode, setVoucherCode] = useState('');
     const [discount, setDiscount] = useState(0);
     const [voucherError, setVoucherError] = useState('');
+    const [isPlacingOrder, setIsPlacingOrder] = useState(false);
 
     useEffect(() => {
-        const loadCart = async () => {
-            console.log('loadCart called, user:', user.email, 'token:', !!token, 'authLoading:', authLoading);
-            if (authLoading) {
-                console.log('Auth still loading, waiting...');
-                return;
-            }
-            if (!user?.email || !token) {
-                console.log('No user email or token, setting error');
-                setCart([]);
-                setError(authError || 'You must be logged in to view this page.');
-                setLoading(false);
-                return;
-            }
-            try {
-                const response = await axios.get('http://localhost:3001/cart', {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                console.log(`Loaded cart for ${user.email}:`, response.data);
-                setCart(response.data);
-                setLoading(false);
-            } catch (err) {
-                console.error('Error fetching cart:', err.response?.data?.error || err.message);
-                setError(err.response?.data?.error || 'Failed to load cart');
-                setLoading(false);
-            }
-        };
-        loadCart();
-    }, [user?.email, token, authLoading, authError]);
-
-    const updateCart = async (updatedCart) => {
-        if (!user?.email || !token) {
-            console.log('No user email or token, cannot update cart');
+        if (authLoading) {
             return;
         }
+        if (!user?.email) {
+            setLoadError(authError || 'You must be logged in to view this page.');
+            setLoading(false);
+            return;
+        }
+        refreshCart()
+            .then(() => setLoadError(''))
+            .catch((err) => {
+                setLoadError(err.response?.data?.error || err.userMessage || 'Failed to load cart');
+            })
+            .finally(() => setLoading(false));
+    }, [user?.email, authLoading, authError, refreshCart]);
+
+    const updateCart = async (updatedCart) => {
         try {
-            // Validate cart items
-            const validCart = updatedCart.filter(item => 
-                item.productId && item.medicineName && item.price > 0 && item.quantity >= 1
-            );
-            await axios.put('http://localhost:3001/cart', {
-                items: validCart.map(item => ({
-                    productId: item.productId,
-                    medicineName: item.medicineName,
-                    price: item.price,
-                    image_url: item.image_url,
-                    quantity: item.quantity,
-                }))
-            }, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
-            setCart(validCart);
-            window.dispatchEvent(new Event('cartUpdated'));
-            console.log('Cart updated:', validCart);
+            await updateItems(updatedCart);
+            setActionError('');
         } catch (err) {
-            console.error('Error updating cart:', err.response?.data?.error || err.message);
-            setError(err.response?.data?.error || 'Failed to update cart');
+            console.error('Error updating cart:', err);
+            setActionError(err.response?.data?.error || err.userMessage || 'Failed to update cart');
         }
     };
 
     const handleQuantityChange = (index, delta) => {
-        const updatedCart = [...cart];
-        updatedCart[index].quantity = Math.max(1, updatedCart[index].quantity + delta);
-        updateCart(updatedCart);
+        updateCart(changeCartQuantity(cart, index, delta));
     };
 
     const handleRemoveItem = (index) => {
         const updatedCart = cart.filter((_, i) => i !== index);
         updateCart(updatedCart);
-    };
-
-    const handleInputChange = (e) => {
-        const { name, value } = e.target;
-        setFormData({ ...formData, [name]: value });
-        setFormErrors({ ...formErrors, [name]: '' });
-    };
-
-    const validateForm = () => {
-        let valid = true;
-        const errors = { phoneNumber: '', address: '' };
-        if (!formData.phoneNumber || !/^\+?\d{10,15}$/.test(formData.phoneNumber.replace(/[\s-()]/g, ''))) {
-            errors.phoneNumber = 'Please enter a valid phone number (10-15 digits)';
-            valid = false;
-        }
-        if (!formData.address || formData.address.trim().length < 3) {
-            errors.address = 'Please enter a valid address (minimum 3 characters)';
-            valid = false;
-        }
-        setFormErrors(errors);
-        return valid;
     };
 
     const calculateSubtotal = () => {
@@ -163,14 +116,10 @@ const Purchase = () => {
             return;
         }
         try {
-            const response = await axios.post(
-                'http://localhost:3001/vouchers/apply',
-                { code: voucherCode },
-                { headers: { Authorization: `Bearer ${token}` } }
-            );
+            const response = await api.post(endpoints.applyVoucher, { code: voucherCode });
             setDiscount(response.data.discount || 0);
             setVoucherError('');
-            await Swal.fire({
+            await swal.fire({
                 title: 'Voucher Applied!',
                 text: `Discount of ${response.data.discount * 100}% applied`,
                 icon: 'success',
@@ -188,15 +137,14 @@ const Purchase = () => {
         }
     };
 
-    const handlePlaceOrder = async () => {
+    const handlePlaceOrder = async (values) => {
         if (cart.length === 0) {
-            setError('Your cart is empty.');
+            setActionError('Your cart is empty.');
             return;
         }
-        if (!validateForm()) {
-            console.log('Form validation failed:', formErrors);
-            return;
-        }
+
+        setIsPlacingOrder(true);
+        setActionError('');
 
         try {
             const items = cart.map(item => ({
@@ -206,30 +154,29 @@ const Purchase = () => {
                 price: item.price,
             }));
             const total_price = calculateTotal();
-            console.log('Placing order with items:', items, 'total:', total_price, 'email:', user.email);
-            const response = await axios.post(
-                'http://localhost:3001/orders',
-                {
-                    email: user.email,
-                    name: user.displayName || 'Anonymous',
-                    phoneNumber: formData.phoneNumber,
-                    address: formData.address,
-                    items,
-                    total_price: parseFloat(total_price),
-                    status: 'Pending',
-                },
-                { headers: { Authorization: `Bearer ${token}` } }
-            );
-            await axios.delete('http://localhost:3001/cart', {
-                headers: { Authorization: `Bearer ${token}` },
+            const response = await api.post(endpoints.orders, {
+                email: user.email,
+                name: user.displayName || 'Anonymous',
+                phoneNumber: values.phoneNumber,
+                address: values.address,
+                items,
+                total_price: parseFloat(total_price),
+                status: 'Pending',
             });
-            setCart([]);
+            let cartCleanupFailed = false;
+            try {
+                await clearCart();
+            } catch (cleanupError) {
+                cartCleanupFailed = true;
+                console.error('Order placed, but the cart could not be cleared:', cleanupError);
+            }
             setVoucherCode('');
             setDiscount(0);
-            window.dispatchEvent(new Event('cartUpdated'));
-            await Swal.fire({
+            await swal.fire({
                 title: 'Order Placed!',
-                text: `Your order (ID: ${response.data.orderId}) has been placed successfully.`,
+                text: cartCleanupFailed
+                    ? `Your order (ID: ${response.data.orderId}) was placed, but the cart could not be cleared automatically.`
+                    : `Your order (ID: ${response.data.orderId}) has been placed successfully.`,
                 icon: 'success',
                 timer: 2000,
                 showConfirmButton: false,
@@ -245,7 +192,9 @@ const Purchase = () => {
                 status: err.response?.status,
                 data: err.response?.data,
             });
-            setError(err.response?.data?.error || 'Failed to place order');
+            setActionError(err.response?.data?.error || 'Failed to place order');
+        } finally {
+            setIsPlacingOrder(false);
         }
     };
 
@@ -262,18 +211,29 @@ const Purchase = () => {
         );
     }
 
-    if (!user?.email || !token) {
-        console.log('Redirecting to /login from /purchase, user:', user.email, 'token:', !!token);
+    if (!user?.email) {
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
 
-    if (error) {
-        console.log('Rendering error state:', error);
+    if (loading) {
+        return (
+            <>
+                <Navigations />
+                <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+                    <CircularProgress color="primary" />
+                </Box>
+                <Footer />
+            </>
+        );
+    }
+
+    if (loadError) {
+        console.log('Rendering error state:', loadError);
         return (
             <>
                 <Navigations />
                 <Container sx={{ my: 5, maxWidth: 'sm', bgcolor: '#ffffff', p: 3, borderRadius: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-                    <Alert severity="error">{error}</Alert>
+                    <Alert severity="error">{loadError}</Alert>
                     <Button
                         variant="contained"
                         color="primary"
@@ -292,6 +252,11 @@ const Purchase = () => {
         <>
             <Navigations />
             <Container sx={{ my: 5, maxWidth: 'lg', bgcolor: '#ffffff', p: 3, borderRadius: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
+                {actionError && (
+                    <Alert severity="error" sx={{ mb: 2 }}>
+                        {actionError}
+                    </Alert>
+                )}
                 <Typography
                     variant="h4"
                     gutterBottom
@@ -434,19 +399,18 @@ const Purchase = () => {
                                     </Box>
                                 </Box>
                             </Card>
-                            <Card sx={{ boxShadow: 3, borderRadius: 2, p: 2, mt: 3, minHeight: '300px' }}>
-                                <Typography variant="h6" gutterBottom sx={{ fontWeight: 'bold' }}>
-                                    Shipping Details
+                            <Card sx={{ borderRadius: 3, p: 2, mt: 3, border: '1px solid', borderColor: 'divider' }}>
+                                <Typography variant="h6" gutterBottom sx={{ fontWeight: 700 }}>
+                                    Shipping details
                                 </Typography>
                                 <Divider sx={{ mb: 2 }} />
                                 <TextField
                                     fullWidth
-                                    label="Phone Number"
-                                    name="phoneNumber"
-                                    value={formData.phoneNumber}
-                                    onChange={handleInputChange}
-                                    error={!!formErrors.phoneNumber}
-                                    helperText={formErrors.phoneNumber}
+                                    label="Phone number"
+                                    type="tel"
+                                    {...register('phoneNumber')}
+                                    error={!!errors.phoneNumber}
+                                    helperText={errors.phoneNumber?.message}
                                     InputProps={{
                                         startAdornment: (
                                             <InputAdornment position="start">
@@ -458,35 +422,23 @@ const Purchase = () => {
                                 />
                                 <TextField
                                     fullWidth
-                                    label="Address"
-                                    name="address"
-                                    value={formData.address}
-                                    onChange={handleInputChange}
-                                    error={!!formErrors.address}
-                                    helperText={formErrors.address}
+                                    label="Delivery address"
                                     multiline
                                     rows={3}
+                                    {...register('address')}
+                                    error={!!errors.address}
+                                    helperText={errors.address?.message}
                                     sx={{ mb: 2 }}
                                 />
                                 <Button
                                     variant="contained"
                                     color="primary"
-                                    onClick={handlePlaceOrder}
-                                    sx={{
-                                        mt: 2,
-                                        px: 4,
-                                        borderRadius: 2,
-                                        bgcolor: '#1976d2',
-                                        '&:hover': {
-                                            bgcolor: '#1565c0',
-                                            transform: 'scale(1.05)',
-                                            boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                                        },
-                                        transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                                    }}
-                                    disabled={cart.length === 0}
+                                    size="large"
+                                    fullWidth
+                                    onClick={handleSubmit(handlePlaceOrder)}
+                                    disabled={cart.length === 0 || isPlacingOrder}
                                 >
-                                    Place Order
+                                    {isPlacingOrder ? 'Placing order…' : 'Place order'}
                                 </Button>
                             </Card>
                         </Grid>

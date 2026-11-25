@@ -6,7 +6,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 const NotFound = () => {
     return (
         <Box sx={{ mt: 25 }}>
-            <ErrorOutlineIcon sx={{ width: 500, height: 300 }} />
+            <ErrorOutlineIcon sx={{ width: '100%', maxWidth: 500, height: 300 }} />
             <Typography>
                 You Shouldn't Visit Here
             </Typography>

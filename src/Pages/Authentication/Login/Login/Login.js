@@ -1,58 +1,131 @@
-import React, { useState } from 'react';
-import useAuth from '../../../../Hooks/useAuth';
-import { Container, TextField, Typography, Button, CircularProgress, Alert } from '@mui/material';
+import React from 'react';
+import { Container, TextField, Typography, Button, CircularProgress, Alert, Box, IconButton, InputAdornment } from '@mui/material';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import useAuth from '../../../../Hooks/useAuth';
+
+const loginSchema = z.object({
+    email: z.string().min(1, 'Email is required').email('Please enter a valid email address'),
+    password: z.string().min(1, 'Password is required'),
+});
 
 const Login = () => {
     const { user, isLoading, authError, loginUser } = useAuth();
-    const [userInfo, setUserInfo] = useState({});
     const location = useLocation();
     const navigate = useNavigate();
+    const [showPassword, setShowPassword] = React.useState(false);
 
-    const handleOnChange = e => {
-        const field = e.target.name;
-        const value = e.target.value;
-        setUserInfo(prev => ({ ...prev, [field]: value }));
-    };
+    const {
+        register,
+        handleSubmit,
+        formState: { errors, isSubmitting },
+    } = useForm({
+        resolver: zodResolver(loginSchema),
+        mode: 'onBlur',
+        defaultValues: { email: '', password: '' },
+    });
 
-    const handleLoginSubmit = e => {
-        e.preventDefault();
-        loginUser(userInfo.Email, userInfo.Password, location, navigate);
+    const onSubmit = async (values) => {
+        await loginUser(values.email, values.password, location, navigate);
     };
 
     return (
-        <Container sx={{ marginTop: "100px" }}>
-            <Typography variant="h3" sx={{ fontStyle: 'oblique' }} gutterBottom>Login</Typography>
-            <div>
-                <TextField 
-                    name="Email" 
-                    onChange={handleOnChange} 
-                    sx={{ width: "30%", m: 1 }} 
-                    label="Your Email" 
-                    variant="standard" 
-                />
-                <br />
+        <Container
+            sx={{
+                mt: { xs: 10, md: 14 },
+                mb: { xs: 10, md: 6 },
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                maxWidth: 'sm',
+            }}
+        >
+            <Typography variant="h4" sx={{ fontWeight: 800, color: 'primary.main', mb: 1 }}>
+                Welcome back
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>
+                Sign in to track orders, appointments and prescriptions.
+            </Typography>
+
+            <Box
+                component="form"
+                onSubmit={handleSubmit(onSubmit)}
+                noValidate
+                aria-label="Login form"
+                sx={{
+                    width: '100%',
+                    maxWidth: '440px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                    p: { xs: 2.5, sm: 3 },
+                    borderRadius: 4,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    bgcolor: 'background.paper',
+                    boxShadow: '0 10px 30px -12px rgba(15, 23, 42, 0.14)',
+                }}
+            >
                 <TextField
-                    sx={{ width: "30%", m: 1, mb: 2 }}
-                    name="Password"
-                    onChange={handleOnChange}
-                    label="Your Password"
-                    type="password"
-                    autoComplete="current-password"
-                    variant="standard"
+                    label="Email address"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    fullWidth
+                    {...register('email')}
+                    error={!!errors.email}
+                    helperText={errors.email?.message}
                 />
-                <br />
-                <Button sx={{ width: "20%" }} variant="contained" onClick={handleLoginSubmit}>Sign In</Button>
-                <br />
-                <NavLink to="/register" style={{ textDecoration: "none" }}>
-                    <Button sx={{ width: "30%" }} variant="text">New User? Please Register</Button>
+                <TextField
+                    label="Password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    fullWidth
+                    {...register('password')}
+                    error={!!errors.password}
+                    helperText={errors.password?.message}
+                    InputProps={{
+                        endAdornment: (
+                            <InputAdornment position="end">
+                                <IconButton
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    edge="end"
+                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                >
+                                    {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                                </IconButton>
+                            </InputAdornment>
+                        ),
+                    }}
+                />
+                <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={isLoading || isSubmitting}
+                    fullWidth
+                >
+                    {isLoading || isSubmitting ? (
+                        <CircularProgress size={24} color="inherit" />
+                    ) : (
+                        'Sign in'
+                    )}
+                </Button>
+                <NavLink to="/register" style={{ textDecoration: 'none', textAlign: 'center' }}>
+                    <Button variant="text" color="primary" fullWidth>
+                        New user? Create an account
+                    </Button>
                 </NavLink>
-            </div>
-            <br />
-            {isLoading && <CircularProgress />}
-            <br />
-            {user?.email && <Alert severity="success">Login Successfully!</Alert>}
-            {authError && <Alert severity="error">{authError}</Alert>}
+            </Box>
+
+            {isLoading && <CircularProgress sx={{ mt: 2 }} />}
+            {user?.email && <Alert severity="success" sx={{ mt: 2, width: '100%', maxWidth: '440px' }}>Login successful!</Alert>}
+            {authError && <Alert severity="error" sx={{ mt: 2, width: '100%', maxWidth: '440px' }}>{authError}</Alert>}
         </Container>
     );
 };

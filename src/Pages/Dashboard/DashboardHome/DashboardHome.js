@@ -9,7 +9,7 @@ import {
     Box,
     Card,
     CardContent,
-    Grid,
+    GridLegacy as Grid,
     Divider,
     List,
     ListItem,
@@ -18,7 +18,8 @@ import {
 } from '@mui/material';
 import { ShoppingCart, History, Store, BarChart, Payment, MonetizationOn } from '@mui/icons-material';
 import { PieChart } from '@mui/x-charts/PieChart';
-import axios from 'axios';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import useAuth from '../../../Hooks/useAuth';
 
 
@@ -37,22 +38,13 @@ const DashboardHome = () => {
             try {
                 if (admin && token) {
                     const [ordersResponse, revenueResponse, salesResponse, productsResponse, usersResponse] = await Promise.all([
-                        axios.get('http://localhost:3001/orders', {
+                        api.get(endpoints.orders, {
                             params: { page: 1, limit: 100 },
-                            headers: { Authorization: `Bearer ${token}` },
                         }),
-                        axios.get('http://localhost:3001/stats/revenue', {
-                            headers: { Authorization: `Bearer ${token}` },
-                        }),
-                        axios.get('http://localhost:3001/stats/total-sales', {
-                            headers: { Authorization: `Bearer ${token}` },
-                        }),
-                        axios.get('http://localhost:3001/stats/top-products', {
-                            headers: { Authorization: `Bearer ${token}` },
-                        }),
-                        axios.get('http://localhost:3001/stats/total-users', {
-                            headers: { Authorization: `Bearer ${token}` },
-                        }),
+                        api.get(endpoints.statsRevenue),
+                        api.get(endpoints.statsTotalSales),
+                        api.get(endpoints.statsTopProducts),
+                        api.get(endpoints.statsTotalUsers),
                     ]);
                     const ordersData = ordersResponse.data.orders || [];
                     const total = ordersResponse.data.total || 0;
@@ -63,15 +55,13 @@ const DashboardHome = () => {
                     setMetrics({
                         revenue: revenueResponse.data.revenue || 0,
                         totalSales: salesResponse.data.totalSales || 0,
-                        topProducts: productsResponse.data || [],
+                        topProducts: Array.isArray(productsResponse.data) ? productsResponse.data : [],
                         totalUsers: usersResponse.data.totalUsers || 0,
                     });
                 } else if (user?.email && token) {
-                    const response = await axios.get(`http://localhost:3001/orders/${user.email}`, {
-                        headers: { Authorization: `Bearer ${token}` },
-                    });
+                    const response = await api.get(endpoints.ordersByUser(user.email));
                     console.log('User orders fetched:', response.data);
-                    setOrders(response.data.slice(0, 10));
+                    setOrders(Array.isArray(response.data) ? response.data.slice(0, 10) : []);
                 }
                 setError('');
             } catch (err) {
@@ -93,9 +83,9 @@ const DashboardHome = () => {
         }
     }, [user, admin, token]);
 
-    const handleNavigate = (path) => {
+    const handleNavigate = (path, state) => {
         console.log('Navigating to:', path);
-        navigate(path);
+        navigate(path, state ? { state } : undefined);
     };
 
     const unpaidOrder = orders.find(order => order.status === 'Pending');
@@ -165,14 +155,6 @@ const DashboardHome = () => {
                             <Typography variant="body1" sx={{ color: '#333333' }}>
                                 <strong>Email:</strong> {user.email || 'N/A'}
                             </Typography>
-                            <Button
-                                variant="outlined"
-                                color="primary"
-                                sx={{ mt: 2, borderColor: '#1976d2', color: '#1976d2', '&:hover': { bgcolor: '#e0e0e0', borderColor: '#1565c0' } }}
-                                onClick={() => handleNavigate('/profile')}
-                            >
-                                Edit Profile
-                            </Button>
                         </CardContent>
                     </Card>
                 </Box>
@@ -221,7 +203,7 @@ const DashboardHome = () => {
                                                 variant="contained"
                                                 color="secondary"
                                                 startIcon={<Payment />}
-                                                onClick={() => handleNavigate(`/dashboard/payment/${unpaidOrder._id}`)}
+                                                onClick={() => handleNavigate('/dashboard/makepayment', { orderId: unpaidOrder._id })}
                                                 disabled={!unpaidOrder._id}
                                                 sx={{ bgcolor: '#d81b60', '&:hover': { bgcolor: '#c2185b' } }}
                                             >

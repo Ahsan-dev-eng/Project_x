@@ -20,11 +20,10 @@ import {
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import useAuth from '../../../../Hooks/useAuth';
-import Swal from 'sweetalert2';
-import Navigations from '../../../Shared/Navigations/Navigations';
-import Footer from '../../../Shared/Footer/Footer';
+import swal from '../../../../services/notification';
 import { Navigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../../services/api';
+import endpoints from '../../../../services/endpoints';
 
 const StyledTableCell = styled(TableCell)(({ theme }) => ({
     [`&.${tableCellClasses.head}`]: {
@@ -54,7 +53,7 @@ const StyledTableRow = styled(TableRow)(({ theme }) => ({
 }));
 
 const ManageAppointments = () => {
-    const { isLoading, user, token, admin } = useAuth();
+    const { isLoading, admin } = useAuth();
     const [appointments, setAppointments] = useState([]);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -66,9 +65,8 @@ const ManageAppointments = () => {
     const fetchAppointments = useCallback(async () => {
         setLoading(true);
         try {
-            const response = await axios.get('http://localhost:3001/appointments', {
+            const response = await api.get(endpoints.appointments, {
                 params: { page, limit: itemsPerPage },
-                headers: { Authorization: `Bearer ${token}` },
             });
             console.log('API Response:', response.data);
             setAppointments(response.data.appointments || []);
@@ -84,19 +82,19 @@ const ManageAppointments = () => {
         } finally {
             setLoading(false);
         }
-    }, [page, token]);
+    }, [page]);
 
     useEffect(() => {
-        if (admin && token) {
+        if (admin) {
             fetchAppointments();
-        } else if (!admin) {
+        } else {
             setError('Unauthorized: Admin access required');
             setLoading(false);
         }
-    }, [fetchAppointments, admin, token]);
+    }, [fetchAppointments, admin]);
 
     const handleDelete = useCallback(async (id, email) => {
-        const result = await Swal.fire({
+        const result = await swal.fire({
             title: 'Are you sure?',
             text: `This will permanently delete the appointment for ${email || 'the user'}!`,
             icon: 'warning',
@@ -110,12 +108,10 @@ const ManageAppointments = () => {
 
         if (result.isConfirmed) {
             try {
-                const response = await axios.delete(`http://localhost:3001/appointment/${id}`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
+                const response = await api.delete(endpoints.appointmentById(id));
                 console.log('Delete Response:', response.data);
                 if (response.data.deletedCount > 0) {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Deleted!',
                         text: 'The appointment has been deleted.',
                         icon: 'success',
@@ -128,7 +124,7 @@ const ManageAppointments = () => {
                     });
                     fetchAppointments();
                 } else {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Error!',
                         text: 'Appointment not found.',
                         icon: 'error',
@@ -140,7 +136,7 @@ const ManageAppointments = () => {
                 }
             } catch (err) {
                 console.error('Error deleting appointment:', err);
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: err.response?.data?.error || 'Failed to delete appointment.',
                     icon: 'error',
@@ -151,7 +147,7 @@ const ManageAppointments = () => {
                 });
             }
         }
-    }, [fetchAppointments, token]);
+    }, [fetchAppointments]);
 
     const handlePageChange = useCallback((event, value) => {
         setPage(value);
@@ -247,11 +243,16 @@ const ManageAppointments = () => {
                             ) : (
                                 appointments.map((appointment) => (
                                     <StyledTableRow key={appointment._id}>
-                                        <StyledTableCell align="center">{appointment.email || 'N/A'}</StyledTableCell>
-                                        <StyledTableCell align="center">{appointment.name || 'N/A'}</StyledTableCell>
+                                        <StyledTableCell align="center">{appointment.userEmail || appointment.email || 'N/A'}</StyledTableCell>
+                                        <StyledTableCell align="center">{appointment.name || appointment.userName || 'N/A'}</StyledTableCell>
                                         <StyledTableCell align="center">{appointment.date || 'N/A'}</StyledTableCell>
                                         <StyledTableCell align="center">{appointment.time || 'N/A'}</StyledTableCell>
-                                        <StyledTableCell align="center">{appointment.doctor || 'N/A'}</StyledTableCell>
+                                        <StyledTableCell align="center">
+                                            {appointment.doctorId?.name
+                                                || appointment.doctor
+                                                || appointment.doctorId?.toString?.()
+                                                || 'N/A'}
+                                        </StyledTableCell>
                                         <StyledTableCell align="center">
                                             <Chip
                                                 label={appointment.status || 'Pending'}

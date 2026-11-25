@@ -1,8 +1,50 @@
+import React from 'react';
 import { render, screen } from '@testing-library/react';
+import Legal from './Pages/Legal/Legal';
 import App from './App';
 
-test('renders learn react link', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+jest.mock('./Hooks/useFirebase', () => ({
+    __esModule: true,
+    default: () => ({
+        user: {},
+        token: null,
+        admin: false,
+        isLoading: false,
+        authError: '',
+        registerUser: jest.fn(),
+        loginUser: jest.fn(),
+        logout: jest.fn(),
+    }),
+}));
+
+test('renders the terms and conditions page', () => {
+    render(<Legal type="terms" />);
+
+    expect(screen.getByRole('heading', { name: 'Terms & Conditions' })).toBeInTheDocument();
 });
+
+/**
+ * Smoke test for the full provider tree.
+ *
+ * This mounts the real <App /> so that provider-ordering mistakes (for example
+ * a component that calls useLocation() but is rendered outside <Router>) are
+ * caught here instead of at runtime in the browser.
+ */
+test('mounts the full app without a router context error', async () => {
+    // Use a light route so the smoke test does not trigger catalogue requests.
+    window.history.pushState({}, '', '/login');
+
+    render(<App />);
+
+    // The mobile bottom nav reads useLocation(), so it only mounts successfully
+    // when it sits inside <Router>. If it were rendered outside, React Router
+    // would throw and the ErrorBoundary would show the error UI instead.
+    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+
+    // Lazy-loaded route resolves through the Suspense boundary. The generous
+    // timeout accounts for on-the-fly module transformation in the test env.
+    expect(
+        await screen.findByRole('heading', { name: /welcome back/i }, { timeout: 20000 })
+    ).toBeInTheDocument();
+});
+

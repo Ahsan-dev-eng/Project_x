@@ -1,6 +1,7 @@
-import axios from 'axios';
 import React, { useEffect, useState, useCallback } from 'react';
 import { styled } from '@mui/material/styles';
+import api from '../../../../services/api';
+import endpoints from '../../../../services/endpoints';
 import {
     Table,
     TableBody,
@@ -22,9 +23,8 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import useAuth from '../../../../Hooks/useAuth';
-import Swal from 'sweetalert2';
-import Navigations from '../../../Shared/Navigations/Navigations';
 import Footer from '../../../Shared/Footer/Footer';
+import swal from '../../../../services/notification';
 import { Navigate } from 'react-router-dom';
 
 const StyledTableCell = styled(TableCell)(({ theme }) => ({
@@ -55,7 +55,7 @@ const StyledTableRow = styled(TableRow)(({ theme }) => ({
 }));
 
 const ManageOrders = () => {
-    const { isLoading, user, token, admin } = useAuth();
+    const { isLoading, admin } = useAuth();
     const [ordersInfo, setOrdersInfo] = useState([]);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -68,9 +68,8 @@ const ManageOrders = () => {
     const fetchOrders = useCallback(async () => {
         setLoading(true);
         try {
-            const response = await axios.get('http://localhost:3001/orders', {
+            const response = await api.get(endpoints.orders, {
                 params: { page, limit: itemsPerPage },
-                headers: { Authorization: `Bearer ${token}` },
             });
             console.log('API Response:', response.data);
             setOrdersInfo(response.data.orders || []);
@@ -86,19 +85,19 @@ const ManageOrders = () => {
         } finally {
             setLoading(false);
         }
-    }, [page, token]);
+    }, [page]);
 
     useEffect(() => {
-        if (admin && token) {
+        if (admin) {
             fetchOrders();
-        } else if (!admin) {
+        } else {
             setError('Unauthorized: Admin access required');
             setLoading(false);
         }
-    }, [fetchOrders, admin, token]);
+    }, [fetchOrders, admin]);
 
     const handleDelete = useCallback(async (id, email) => {
-        const result = await Swal.fire({
+        const result = await swal.fire({
             title: 'Are you sure?',
             text: `This will permanently delete the order for ${email || 'the user'}!`,
             icon: 'warning',
@@ -112,12 +111,10 @@ const ManageOrders = () => {
 
         if (result.isConfirmed) {
             try {
-                const response = await axios.delete(`http://localhost:3001/order/${id}`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
+                const response = await api.delete(endpoints.orderById(id));
                 console.log('Delete Response:', response.data);
-                if (response.data.deletedCount > 0) {
-                    await Swal.fire({
+                if (response.data.deletedCount > 0 || response.data.message) {
+                    await swal.fire({
                         title: 'Deleted!',
                         text: 'The order has been deleted.',
                         icon: 'success',
@@ -130,7 +127,7 @@ const ManageOrders = () => {
                     });
                     fetchOrders();
                 } else {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Error!',
                         text: 'Order not found.',
                         icon: 'error',
@@ -142,7 +139,7 @@ const ManageOrders = () => {
                 }
             } catch (err) {
                 console.error('Error deleting order:', err);
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: err.response?.data?.error || 'Failed to delete order.',
                     icon: 'error',
@@ -153,11 +150,11 @@ const ManageOrders = () => {
                 });
             }
         }
-    }, [fetchOrders, token]);
+    }, [fetchOrders]);
 
     const handleUpdate = useCallback(async (id, email, currentStatus) => {
         if (currentStatus === 'Paid') {
-            await Swal.fire({
+            await swal.fire({
                 title: 'Error!',
                 text: 'Cannot update a Paid order.',
                 icon: 'error',
@@ -170,14 +167,10 @@ const ManageOrders = () => {
         }
         const newStatus = currentStatus === 'Pending' ? 'Shipped' : 'Pending';
         try {
-            const response = await axios.put(
-                `http://localhost:3001/orders/${id}`,
-                { status: newStatus },
-                { headers: { Authorization: `Bearer ${token}` } }
-            );
+            const response = await api.put(endpoints.orderById(id), { status: newStatus });
             console.log('Update Response:', response.data);
             if (response.data.modifiedCount > 0) {
-                await Swal.fire({
+                await swal.fire({
                     title: 'Updated!',
                     text: `Order status updated to ${newStatus}.`,
                     icon: 'success',
@@ -190,7 +183,7 @@ const ManageOrders = () => {
                 });
                 fetchOrders();
             } else {
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: 'Order not found or status unchanged.',
                     icon: 'error',
@@ -202,7 +195,7 @@ const ManageOrders = () => {
             }
         } catch (err) {
             console.error('Error updating order:', err);
-            await Swal.fire({
+            await swal.fire({
                 title: 'Error!',
                 text: err.response?.data?.error || 'Failed to update order.',
                 icon: 'error',
@@ -212,7 +205,7 @@ const ManageOrders = () => {
                 position: 'top-end',
             });
         }
-    }, [fetchOrders, token]);
+    }, [fetchOrders]);
 
     const handlePageChange = useCallback((event, value) => {
         setPage(value);

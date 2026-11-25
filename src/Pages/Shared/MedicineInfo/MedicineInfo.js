@@ -1,12 +1,16 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Card, CardMedia, CardContent, Typography, Box, Button, LinearProgress } from '@mui/material';
+import { Card, CardMedia, CardContent, Typography, Box, Button, LinearProgress, Chip, IconButton, Tooltip, Snackbar, Alert } from '@mui/material';
 import StarIcon from '@mui/icons-material/Star';
 import WarningIcon from '@mui/icons-material/Warning';
 import ThumbUpIcon from '@mui/icons-material/ThumbUp';
 import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCart';
-import Swal from 'sweetalert2';
-import axios from 'axios';
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder';
+import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
+import { motion } from 'framer-motion';
+import useReducedMotion from '../../../Hooks/useReducedMotion';
+import { staggerItem } from '../../../theme/motion';
+import { useCart } from '../../../Context/CartProvider';
 import useAuth from '../../../Hooks/useAuth';
 
 const MedicineInfo = ({ medicineInfo }) => {
@@ -20,93 +24,132 @@ const MedicineInfo = ({ medicineInfo }) => {
         average_review_percent,
         poor_review_percent,
         price,
+        requires_prescription,
+        stock,
     } = medicineInfo;
-    const { user, token } = useAuth();
+    const { user } = useAuth();
+    const { addItem } = useCart();
     const navigate = useNavigate();
     const location = useLocation();
+    const prefersReducedMotion = useReducedMotion();
+    const [toast, setToast] = useState(null);
+    const [liked, setLiked] = useState(false);
 
     const medicineName = medicine_name;
+    const needsPrescription = Boolean(requires_prescription);
+    const outOfStock = Number(stock) === 0;
 
-    const addToCart = useCallback(async () => {
-        if (!user?.email || !token) {
+    const handleAddToCart = useCallback(async () => {
+        if (!user?.email) {
             navigate('/login', { state: { from: location } });
             return;
         }
         if (!_id || !medicineName || !price || price <= 0) {
-            console.error('Invalid medicine data:', { _id, medicineName, price });
-            Swal.fire({
-                title: 'Error!',
-                text: 'Invalid medicine data.',
-                icon: 'error',
-                timer: 2000,
-                showConfirmButton: false,
-                toast: true,
-                position: 'top-end',
-            });
+            setToast({ severity: 'error', message: 'This medicine is currently unavailable.' });
             return;
         }
         try {
-            const response = await axios.post(
-                'http://localhost:3001/cart',
-                { productId: _id, medicineName, price, image_url, quantity: 1 },
-                { headers: { Authorization: `Bearer ${token}` } }
-            );
-            window.dispatchEvent(new Event('cartUpdated'));
-            Swal.fire({
-                title: 'Success!',
-                text: `${medicine_name} has been added to your cart.`,
-                icon: 'success',
-                timer: 2000,
-                showConfirmButton: false,
-                toast: true,
-                position: 'top-end',
-                background: '#f0fff4',
-                iconColor: '#2e7d32',
-            });
+            await addItem({ productId: _id, medicineName, price, image_url });
+            setToast({ severity: 'success', message: `${medicineName} added to your cart.` });
         } catch (err) {
-            console.error('Error adding to cart:', err);
-            Swal.fire({
-                title: 'Error!',
-                text: err.response?.data?.error || 'Failed to add item to cart.',
-                icon: 'error',
-                timer: 2000,
-                showConfirmButton: false,
-                toast: true,
-                position: 'top-end',
+            setToast({
+                severity: 'error',
+                message: err.response?.data?.error || err.userMessage || 'Failed to add item to your cart.',
             });
         }
-    }, [_id, medicineName, price, image_url, user, token, navigate, location]);
+    }, [_id, medicineName, price, image_url, user, addItem, navigate, location]);
 
     return (
-        <Card
-            sx={{
-                width: 500,
-                height: 550,
-                display: 'flex',
-                flexDirection: 'column',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                borderRadius: 3,
-                overflow: 'hidden',
-                background: 'linear-gradient(135deg, #ffffff, #f5f7fa)',
-                transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                '&:hover': {
-                    transform: 'scale(1.05)',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-                },
-            }}
-        >
-            <CardMedia
-                component="img"
-                height="180"
-                image={image_url || 'https://via.placeholder.com/180?text=No+Image'}
-                alt={medicine_name}
+        <>
+            <motion.div
+                variants={staggerItem(prefersReducedMotion)}
+                initial="hidden"
+                animate="show"
+                style={{ height: '100%' }}
+            >
+                <Card
                 sx={{
-                    objectFit: 'contain',
-                    p: 2,
-                    bgcolor: 'grey.50',
-                    borderBottom: '1px solid #e0e0e0',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                    position: 'relative',
+                    '&:hover': {
+                        boxShadow: '0 10px 30px -8px rgba(15, 23, 42, 0.14)',
+                        borderColor: 'rgba(15, 118, 110, 0.35)',
+                    },
+                    '&:hover .medicine-hover-action': {
+                        opacity: 1,
+                        transform: 'translateY(0)',
+                    },
                 }}
-            />
+            >
+                <Box sx={{ position: 'relative' }}>
+                    <CardMedia
+                        component="img"
+                        height="170"
+                        image={image_url || 'https://via.placeholder.com/180?text=No+Image'}
+                        alt={medicine_name}
+                        loading="lazy"
+                        sx={{
+                            objectFit: 'contain',
+                            p: 2,
+                            bgcolor: 'grey.50',
+                            borderBottom: '1px solid',
+                            borderColor: 'divider',
+                        }}
+                    />
+                    {needsPrescription && (
+                        <Chip
+                            icon={<LocalPharmacyIcon sx={{ fontSize: 16 }} />}
+                            label="Prescription required"
+                            size="small"
+                            color="warning"
+                            sx={{
+                                position: 'absolute',
+                                top: 10,
+                                left: 10,
+                                fontWeight: 700,
+                                boxShadow: '0 1px 3px rgba(15, 23, 42, 0.15)',
+                            }}
+                        />
+                    )}
+                    {outOfStock && (
+                        <Chip
+                            label="Out of stock"
+                            size="small"
+                            color="error"
+                            sx={{
+                                position: 'absolute',
+                                top: 10,
+                                right: 10,
+                                fontWeight: 700,
+                                boxShadow: '0 1px 3px rgba(15, 23, 42, 0.15)',
+                            }}
+                        />
+                    )}
+                    <Tooltip title="Save to wishlist">
+                        <IconButton
+                            className="medicine-hover-action"
+                            onClick={() => setLiked((prev) => !prev)}
+                            aria-label={liked ? 'Remove from wishlist' : 'Save to wishlist'}
+                            sx={{
+                                position: 'absolute',
+                                bottom: 10,
+                                right: 10,
+                                bgcolor: 'background.paper',
+                                boxShadow: 1,
+                                opacity: { xs: 1, md: 0 },
+                                transform: { xs: 'none', md: 'translateY(6px)' },
+                                transition: 'all 0.2s ease',
+                                color: liked ? 'error.main' : 'text.secondary',
+                                '&:hover': { bgcolor: 'background.paper' },
+                            }}
+                        >
+                            <FavoriteBorderIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                </Box>
             <CardContent
                 sx={{
                     flexGrow: 1,
@@ -120,13 +163,15 @@ const MedicineInfo = ({ medicineInfo }) => {
                 <Typography
                     variant="h6"
                     sx={{
-                        fontWeight: 600,
+                        fontWeight: 700,
                         color: 'text.primary',
-                        fontSize: '1.1rem',
-                        lineHeight: 1.3,
+                        fontSize: '1.05rem',
+                        lineHeight: 1.35,
+                        minHeight: '2.7em',
                         overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
                     }}
                 >
                     {medicine_name}
@@ -134,7 +179,14 @@ const MedicineInfo = ({ medicineInfo }) => {
                 <Typography
                     variant="body2"
                     color="text.secondary"
-                    sx={{ fontSize: '0.85rem', mb: 0.5 }}
+                    sx={{
+                        fontSize: '0.85rem',
+                        minHeight: '3.2em',
+                        overflow: 'hidden',
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                    }}
                 >
                     <strong>Composition:</strong> {composition || 'N/A'}
                 </Typography>
@@ -162,7 +214,7 @@ const MedicineInfo = ({ medicineInfo }) => {
                         <LinearProgress
                             variant="determinate"
                             value={excellent_review_percent || 0}
-                            sx={{ flexGrow: 1, ml: 1, height: 6, borderRadius: 3 }}
+                            sx={{ flexGrow: 1, ml: 1, height: 6 }}
                             color="success"
                         />
                     </Typography>
@@ -175,7 +227,7 @@ const MedicineInfo = ({ medicineInfo }) => {
                         <LinearProgress
                             variant="determinate"
                             value={average_review_percent || 0}
-                            sx={{ flexGrow: 1, ml: 1, height: 6, borderRadius: 3 }}
+                            sx={{ flexGrow: 1, ml: 1, height: 6 }}
                             color="warning"
                         />
                     </Typography>
@@ -188,40 +240,51 @@ const MedicineInfo = ({ medicineInfo }) => {
                         <LinearProgress
                             variant="determinate"
                             value={poor_review_percent || 0}
-                            sx={{ flexGrow: 1, ml: 1, height: 6, borderRadius: 3 }}
+                            sx={{ flexGrow: 1, ml: 1, height: 6 }}
                             color="error"
                         />
                     </Typography>
                 </Box>
                 <Typography
                     variant="h6"
-                    sx={{ mt: 1, mb: 0, color: 'primary.main', fontWeight: 700, fontSize: '1.2rem' }}
+                    sx={{ mt: 'auto', pt: 1, mb: 0, color: 'primary.main', fontWeight: 700, fontSize: '1.2rem' }}
                 >
-                    ${price.toFixed(2)}
+                    ${Number(price || 0).toFixed(2)}
                 </Typography>
             </CardContent>
-            <Box sx={{ p: 4, pt: 0, mt: 'auto' }}>
+            <Box sx={{ p: 2, pt: 0 }}>
                 <Button
                     variant="contained"
                     color="primary"
                     fullWidth
-                    sx={{
-                        py: 1,
-                        fontWeight: 'medium',
-                        textTransform: 'none',
-                        borderRadius: 2,
-                        bgcolor: '#1976d2',
-                        '&:hover': {
-                            bgcolor: '#1565c0',
-                        },
-                    }}
+                    size="large"
+                    disabled={outOfStock}
                     startIcon={<AddShoppingCartIcon />}
-                    onClick={addToCart}
+                    onClick={handleAddToCart}
                 >
-                    Add to Cart
+                    {outOfStock ? 'Out of stock' : 'Add to Cart'}
                 </Button>
             </Box>
-        </Card>
+            </Card>
+            </motion.div>
+            {toast && (
+                <Snackbar
+                    open
+                    autoHideDuration={3000}
+                    onClose={() => setToast(null)}
+                    anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+                >
+                    <Alert
+                        severity={toast.severity}
+                        variant="filled"
+                        onClose={() => setToast(null)}
+                        sx={{ width: '100%' }}
+                    >
+                        {toast.message}
+                    </Alert>
+                </Snackbar>
+            )}
+        </>
     );
 };
 

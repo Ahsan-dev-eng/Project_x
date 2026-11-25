@@ -47,16 +47,16 @@ const Footer = () => {
             mb: 4,
           }}
         >
-          <Link href="https://instagram.com" target="_blank" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
+          <Link href="https://instagram.com" target="_blank" rel="noopener noreferrer" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
             <InstagramIcon sx={{ fontSize: 30 }} />
           </Link>
-          <Link href="https://facebook.com" target="_blank" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
+          <Link href="https://facebook.com" target="_blank" rel="noopener noreferrer" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
             <FacebookIcon sx={{ fontSize: 30 }} />
           </Link>
-          <Link href="https://twitter.com" target="_blank" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
+          <Link href="https://twitter.com" target="_blank" rel="noopener noreferrer" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
             <TwitterIcon sx={{ fontSize: 30 }} />
           </Link>
-          <Link href="https://linkedin.com" target="_blank" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
+          <Link href="https://linkedin.com" target="_blank" rel="noopener noreferrer" color="inherit" className="hover:text-blue-400 transition-colors duration-300">
             <LinkedInIcon sx={{ fontSize: 30 }} />
           </Link>
         </Box>

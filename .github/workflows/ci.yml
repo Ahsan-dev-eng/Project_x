@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      # ubuntu-latest is case-sensitive, so this is what actually catches
+      # `hooks/` vs `Hooks/` mistakes that pass on Windows/macOS.
+      - name: Verify import path casing
+        run: npm run check:imports
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:ci
+        env:
+          CI: true
+
+      - name: Production build
+        run: npm run build
+        env:
+          # Build-time configuration only. Real values are supplied by the
+          # hosting provider's environment, never committed to the repo.
+          REACT_APP_API_BASE_URL: ${{ vars.REACT_APP_API_BASE_URL || 'http://localhost:3001' }}
+          REACT_APP_FIREBASE_API_KEY: ${{ vars.REACT_APP_FIREBASE_API_KEY }}
+          REACT_APP_FIREBASE_AUTH_DOMAIN: ${{ vars.REACT_APP_FIREBASE_AUTH_DOMAIN }}
+          REACT_APP_FIREBASE_PROJECT_ID: ${{ vars.REACT_APP_FIREBASE_PROJECT_ID }}
+          REACT_APP_FIREBASE_STORAGE_BUCKET: ${{ vars.REACT_APP_FIREBASE_STORAGE_BUCKET }}
+          REACT_APP_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.REACT_APP_FIREBASE_MESSAGING_SENDER_ID }}
+          REACT_APP_FIREBASE_APP_ID: ${{ vars.REACT_APP_FIREBASE_APP_ID }}
+          REACT_APP_FIREBASE_MEASUREMENT_ID: ${{ vars.REACT_APP_FIREBASE_MEASUREMENT_ID }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: build
+          retention-days: 7
+
+# ---------------------------------------------------------------------------
+# Deployment is intentionally left unconfigured until a host is chosen.
+# `vercel.json`, `netlify.toml` and `firebase.json` already contain the
+# SPA rewrite + security headers for each option — pick one and add the
+# matching job below.
+#
+#   Vercel:
+#     uses: amondnet/vercel-action@v25
+#     with:
+#       vercel-token: ${{ secrets.VERCEL_TOKEN }}
+#       vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+#       vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+#       vercel-args: '--prod'
+#
+#   Netlify:
+#     uses: nwtgck/actions-netlify@v3
+#     with:
+#       publish-dir: ./build
+#
+#   Firebase Hosting:
+#     run: npx firebase-tools deploy --only hosting --project ${{ secrets.FIREBASE_PROJECT_ID }}
+# ---------------------------------------------------------------------------

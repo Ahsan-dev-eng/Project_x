@@ -10,7 +10,6 @@ import {
   List,
   ListItem,
   ListItemText,
-  Typography,
   Box,
   Slide,
   CircularProgress,
@@ -18,7 +17,8 @@ import {
 } from '@mui/material';
 import ChatIcon from '@mui/icons-material/Chat';
 import SendIcon from '@mui/icons-material/Send';
-import axios from 'axios';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -52,7 +52,7 @@ const Chatbot = () => {
     setError(null);
 
     try {
-      const response = await axios.post('http://localhost:3001/chat', { message: input });
+      const response = await api.post(endpoints.chat, { message: input });
       const botMessage = { text: response.data.reply, sender: 'bot' };
       setMessages((prev) => [...prev, botMessage]);
       console.log('Bot response:', response.data.reply);
@@ -81,7 +81,7 @@ const Chatbot = () => {
       </Fab>
       <Dialog
         open={open}
-        TransitionComponent={Transition}
+        slots={{ transition: Transition }}
         keepMounted
         onClose={handleClose}
         aria-describedby="chatbot-dialog"

@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
-import initializeFirebase from '../Pages/Authentication/Login/Firebase/firebase.init';
-import { 
-    getAuth, 
-    createUserWithEmailAndPassword, 
-    onAuthStateChanged, 
-    signInWithEmailAndPassword, 
-    updateProfile, 
-    signOut 
+import { useCallback, useEffect, useState } from 'react';
+import {
+    createUserWithEmailAndPassword,
+    onAuthStateChanged,
+    signInWithEmailAndPassword,
+    updateProfile,
+    signOut
 } from "firebase/auth";
-import axios from 'axios';
+import api, { setSessionToken, clearSessionToken, AUTH_ERROR_EVENT } from '../services/api';
+import endpoints from '../services/endpoints';
+import { getFirebaseAuth } from '../services/firebaseAuth';
 
-initializeFirebase();
+const auth = getFirebaseAuth();
 
 const useFirebase = () => {
     const [user, setUser] = useState({});
@@ -18,9 +18,8 @@ const useFirebase = () => {
     const [isLoading, setIsLoading] = useState(true);
     const [authError, setAuthError] = useState('');
     const [admin, setAdmin] = useState(false);
-    const auth = getAuth();
 
-    const registerUser = async (email, password, navigate, name) => {
+    const registerUser = async (email, password, name) => {
         setIsLoading(true);
         setAuthError('');
         try {
@@ -35,12 +34,13 @@ const useFirebase = () => {
             await storeUser(email, name);
             const firebaseToken = await userCredential.user.getIdToken();
             await loginToBackend(email, firebaseToken);
-            setUser({ ...userCredential.user, displayName: name });
-            navigate('/');
+            setUser({ email: userCredential.user.email, displayName: name });
+            return true;
         } catch (error) {
             const errorMessage = error.code ? `Registration failed: ${error.code.replace('auth/', '')}` : error.message;
             setAuthError(errorMessage);
             console.error('Registration error:', error);
+            return false;
         } finally {
             setIsLoading(false);
         }
@@ -71,23 +71,24 @@ const useFirebase = () => {
         }
     };
 
-    const loginToBackend = async (email, firebaseToken) => {
+    const loginToBackend = useCallback(async (email, firebaseToken) => {
         try {
-            const response = await axios.post('http://localhost:3001/login', { email, firebaseToken });
-            const { token, admin } = response.data;
-            localStorage.setItem('token', token);
-            setToken(token);
-            setAdmin(admin);
+            const response = await api.post(endpoints.login, { email, firebaseToken }, { skipAuth: true });
+            const { token: sessionToken, admin: isAdmin } = response.data;
+            // The backend session token is kept in memory only (never localStorage).
+            setSessionToken(sessionToken);
+            setToken(sessionToken);
+            setAdmin(Boolean(isAdmin));
         } catch (error) {
             console.error('Error logging into backend:', error.response?.data?.error || error.message);
             throw new Error(error.response?.data?.error || 'Failed to authenticate with backend');
         }
-    };
+    }, []);
 
     const storeUser = async (email, displayName) => {
         const userData = { email, name: displayName, role: 'User' };
         try {
-            const response = await axios.post('http://localhost:3001/users', userData);
+            const response = await api.post(endpoints.users, userData, { skipAuth: true });
             console.log(`User stored successfully: ${email}, ID: ${response.data.insertedId}`);
             return response.data;
         } catch (error) {
@@ -97,82 +98,69 @@ const useFirebase = () => {
     };
 
     useEffect(() => {
-        const storedToken = localStorage.getItem('token');
-        const validateToken = async () => {
-            if (storedToken) {
-                try {
-                    const response = await axios.get('http://localhost:3001/users/me', {
-                        headers: { Authorization: `Bearer ${storedToken}` },
-                    });
-                    setToken(storedToken);
-                    setUser({ email: response.data.email, displayName: response.data.name });
-                    setAdmin(response.data.role === 'Admin');
-                    console.log('Token validated, user:', response.data.email);
-                } catch (error) {
-                    console.error('Invalid or expired token:', error.response?.data?.error || error.message);
-                    localStorage.removeItem('token');
-                    setToken(null);
-                    setUser({});
-                    setAdmin(false);
-                    setAuthError('Session expired. Please log in again.');
+        let isActive = true;
+
+        const clearSession = (message = '') => {
+            clearSessionToken();
+            setToken(null);
+            setUser({});
+            setAdmin(false);
+            if (message) setAuthError(message);
+        };
+
+        const authenticateFirebaseUser = async (firebaseUser) => {
+            try {
+                // A fresh ID token is always fetched; nothing is read from localStorage.
+                const firebaseToken = await firebaseUser.getIdToken();
+                await loginToBackend(firebaseUser.email, firebaseToken);
+                if (!isActive) return;
+                setUser({ email: firebaseUser.email, displayName: firebaseUser.displayName });
+                setAuthError('');
+            } catch (error) {
+                console.error('Error during auth state change:', error);
+                if (isActive) {
+                    clearSession(error.message || 'Authentication failed');
                 }
             }
-            setIsLoading(false);
         };
 
         const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+            if (!isActive) return;
+
             if (firebaseUser) {
-                try {
-                    const firebaseToken = await firebaseUser.getIdToken();
-                    await loginToBackend(firebaseUser.email, firebaseToken);
-                    setUser({ email: firebaseUser.email, displayName: firebaseUser.displayName });
-                    setAuthError('');
-                    console.log('Auth state changed, user:', firebaseUser.email);
-                } catch (error) {
-                    console.error('Error during auth state change:', error);
-                    setUser({});
-                    setAdmin(false);
-                    setToken(null);
-                    localStorage.removeItem('token');
-                    setAuthError(error.message || 'Authentication failed');
-                }
+                await authenticateFirebaseUser(firebaseUser);
             } else {
-                setUser({});
-                setAdmin(false);
-                setToken(null);
-                localStorage.removeItem('token');
-                setAuthError('');
-                console.log('No Firebase user, clearing auth state');
+                clearSession();
             }
-            if (!storedToken) {
-                setIsLoading(false);
-            }
+
+            if (isActive) setIsLoading(false);
         });
 
-        if (storedToken) {
-            validateToken();
-        } else {
-            setIsLoading(false);
-        }
+        // Any API call rejected with 401 ends the session and prompts a re-login.
+        const handleAuthError = (event) => {
+            if (!isActive) return;
+            clearSession(event?.detail?.message || 'Your session has expired. Please sign in again.');
+        };
 
-        return () => unsubscribe();
-    }, [auth]);
+        window.addEventListener(AUTH_ERROR_EVENT, handleAuthError);
+
+        return () => {
+            isActive = false;
+            unsubscribe();
+            window.removeEventListener(AUTH_ERROR_EVENT, handleAuthError);
+        };
+    }, [loginToBackend]);
 
     const logout = async () => {
         setIsLoading(true);
         setAuthError('');
         try {
             await signOut(auth);
-            if (user.email && token) {
-                await axios.delete('http://localhost:3001/cart', {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                console.log(`Cleared cart for ${user.email}`);
-            }
-            localStorage.removeItem('token');
+            clearSessionToken();
             setUser({});
             setAdmin(false);
             setToken(null);
+            setAuthError('');
         } catch (error) {
             const errorMessage = error.code ? `Logout failed: ${error.code.replace('auth/', '')}` : error.message;
             setAuthError(errorMessage);

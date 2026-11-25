@@ -1,18 +1,19 @@
 
 import React, { useState, useEffect } from 'react';
-import { Box, Container, Typography, Grid, Card, CardContent, Button, CircularProgress, Alert, Modal } from '@mui/material';
+import { Box, Container, Typography, GridLegacy as Grid, Card, CardContent, Button, CircularProgress, Alert, Modal } from '@mui/material';
 import { DatePicker, TimePicker } from '@mui/x-date-pickers';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import dayjs from 'dayjs';
-import axios from 'axios';
-import Swal from 'sweetalert2';
-import jsPDF from 'jspdf';
+import swal from '../../../services/notification';
+import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import useAuth from '../../../Hooks/useAuth';
 
 const MyAppointment = () => {
-    const { user } = useAuth();
+    const { user, token } = useAuth();
     const [appointments, setAppointments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -31,9 +32,9 @@ const MyAppointment = () => {
                 return;
             }
             try {
-                const response = await axios.get(`http://localhost:3001/appointments/${user.email}`);
+                const response = await api.get(endpoints.appointmentsByUser(user.email));
                 console.log('Fetched appointments:', response.data);
-                setAppointments(response.data);
+                setAppointments(Array.isArray(response.data) ? response.data : []);
                 setLoading(false);
             } catch (err) {
                 console.error('Error fetching appointments:', err.response?.data || err.message);
@@ -42,7 +43,7 @@ const MyAppointment = () => {
             }
         };
         fetchAppointments();
-    }, [user?.email]);
+    }, [user?.email, token]);
 
     const handleOpenModal = async (appointment) => {
         setSelectedAppointment(appointment);
@@ -52,7 +53,8 @@ const MyAppointment = () => {
 
         // Fetch doctor's availability
         try {
-            const response = await axios.get(`http://localhost:3001/doctors/${appointment.doctorId._id}/availability`);
+            const doctorId = appointment.doctorId?._id || appointment.doctorId;
+            const response = await api.get(endpoints.doctorAvailability(doctorId));
             console.log('Doctor availability:', response.data.availability);
             setDoctorAvailability(response.data.availability);
             // Set initial available times for the current date
@@ -61,7 +63,7 @@ const MyAppointment = () => {
             setAvailableTimes(dateAvailability ? dateAvailability.times : []);
         } catch (err) {
             console.error('Error fetching doctor availability:', err.response?.data || err.message);
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: 'Failed to load doctor availability. Please select any date/time.',
                 icon: 'warning',
@@ -92,7 +94,7 @@ const MyAppointment = () => {
 
     const handleReschedule = async () => {
         if (!newDate || !newTime) {
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: 'Please select a new date and time.',
                 icon: 'error',
@@ -107,9 +109,9 @@ const MyAppointment = () => {
                 date: newDate.toISOString(),
                 time: newTime.format('HH:mm'),
             };
-            const response = await axios.put(`http://localhost:3001/appointments/${selectedAppointment._id}`, updatedAppointment);
+            const response = await api.put(endpoints.appointmentById(selectedAppointment._id), updatedAppointment);
             if (response.data.modifiedCount === 1) {
-                Swal.fire({
+                swal.fire({
                     title: 'Success!',
                     text: 'Appointment rescheduled successfully.',
                     icon: 'success',
@@ -117,14 +119,14 @@ const MyAppointment = () => {
                     showConfirmButton: false,
                 });
                 handleCloseModal();
-                const refreshed = await axios.get(`http://localhost:3001/appointments/${user.email}`);
-                setAppointments(refreshed.data);
+                const refreshed = await api.get(endpoints.appointmentsByUser(user.email));
+                setAppointments(Array.isArray(refreshed.data) ? refreshed.data : []);
             } else {
                 throw new Error('No changes made to the appointment.');
             }
         } catch (err) {
             console.error('Error rescheduling appointment:', err.response?.data || err.message);
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: err.response?.data?.error || 'Failed to reschedule appointment. Please try again later.',
                 icon: 'error',
@@ -135,7 +137,7 @@ const MyAppointment = () => {
     };
 
     const handleCancel = (appointmentId) => {
-        Swal.fire({
+        swal.fire({
             title: 'Are you sure?',
             text: 'You will not be able to recover this appointment!',
             icon: 'warning',
@@ -146,23 +148,23 @@ const MyAppointment = () => {
         }).then(async (result) => {
             if (result.isConfirmed) {
                 try {
-                    const response = await axios.delete(`http://localhost:3001/appointments/${appointmentId}`);
+                    const response = await api.delete(endpoints.appointmentById(appointmentId));
                     if (response.data.deletedCount === 1) {
-                        Swal.fire({
+                        swal.fire({
                             title: 'Cancelled!',
                             text: 'Your appointment has been cancelled.',
                             icon: 'success',
                             timer: 2000,
                             showConfirmButton: false,
                         });
-                        const refreshed = await axios.get(`http://localhost:3001/appointments/${user.email}`);
-                        setAppointments(refreshed.data);
+                        const refreshed = await api.get(endpoints.appointmentsByUser(user.email));
+                        setAppointments(Array.isArray(refreshed.data) ? refreshed.data : []);
                     } else {
                         throw new Error('Appointment not found.');
                     }
                 } catch (err) {
                     console.error('Error cancelling appointment:', err.response?.data || err.message);
-                    Swal.fire({
+                    swal.fire({
                         title: 'Error!',
                         text: err.response?.data?.error || 'Failed to cancel appointment. Please try again later.',
                         icon: 'error',
@@ -175,7 +177,7 @@ const MyAppointment = () => {
     };
 
     const handlePay = (appointment) => {
-        Swal.fire({
+        swal.fire({
             title: 'Confirm Payment',
             text: `Pay $${appointment.doctorId?.consultation_fee?.toFixed(2) || 'N/A'} for your appointment with ${appointment.doctorId?.name || 'Unknown Doctor'}?`,
             icon: 'warning',
@@ -187,15 +189,15 @@ const MyAppointment = () => {
             if (result.isConfirmed) {
                 try {
                     console.log('Initiating payment for appointment:', appointment._id);
-                    const response = await axios.put(`http://localhost:3001/appointments/${appointment._id}/pay`);
+                    const response = await api.put(endpoints.appointmentPayment(appointment._id), {});
                     console.log('Payment response:', response.data);
                     if (response.data.modifiedCount === 1) {
-                        const refreshed = await axios.get(`http://localhost:3001/appointments/${user.email}`);
+                        const refreshed = await api.get(endpoints.appointmentsByUser(user.email));
                         console.log('Refreshed appointments:', refreshed.data);
-                        setAppointments(refreshed.data);
+                        setAppointments(Array.isArray(refreshed.data) ? refreshed.data : []);
                         try {
                             generateInvoice(appointment);
-                            Swal.fire({
+                            swal.fire({
                                 title: 'Paid!',
                                 text: 'Payment successful. Invoice downloaded.',
                                 icon: 'success',
@@ -204,7 +206,7 @@ const MyAppointment = () => {
                             });
                         } catch (pdfError) {
                             console.error('Error generating invoice:', pdfError);
-                            Swal.fire({
+                            swal.fire({
                                 title: 'Payment Successful',
                                 text: 'Payment was successful, but failed to generate invoice. Please try again.',
                                 icon: 'warning',
@@ -217,7 +219,7 @@ const MyAppointment = () => {
                     }
                 } catch (err) {
                     console.error('Error paying for appointment:', err.response?.data || err.message);
-                    Swal.fire({
+                    swal.fire({
                         title: 'Error!',
                         text: err.response?.data?.error || 'Failed to pay for appointment. Please try again later.',
                         icon: 'error',
@@ -237,8 +239,6 @@ const MyAppointment = () => {
             }
 
             const doc = new jsPDF({ putOnlyUsedFonts: true, compress: true });
-            doc.autoTable = autoTable;
-
             doc.setFont('helvetica', 'normal');
 
             doc.setFillColor(0, 102, 204);
@@ -277,7 +277,7 @@ const MyAppointment = () => {
             doc.setTextColor(0, 0, 0);
             doc.text('Appointment Details', 20, 80);
             try {
-                doc.autoTable({
+                autoTable(doc, {
                     startY: 85,
                     head: [['Field', 'Details']],
                     body: [

@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import axios from 'axios';
-import { Box, Container, Typography, TextField, Button, CircularProgress, Alert, Card, CardMedia, CardContent, Grid } from '@mui/material';
+import { Box, Container, Typography, Button, CircularProgress, Alert, Card, CardMedia, CardContent, GridLegacy as Grid } from '@mui/material';
 import { DatePicker, TimePicker } from '@mui/x-date-pickers';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import dayjs from 'dayjs';
-import Swal from 'sweetalert2';
+import swal from '../../../services/notification';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import useAuth from '../../../../src/Hooks/useAuth'; // Adjust path to your AuthContext.js
 import Navigations from '../../Shared/Navigations/Navigations';
 
@@ -22,7 +23,7 @@ const BookAppointment = () => {
     useEffect(() => {
         const fetchDoctor = async () => {
             try {
-                const response = await axios.get(`http://localhost:3001/doctor_info/${id}`);
+                const response = await api.get(endpoints.doctorById(id));
                 setDoctor(response.data);
                 setLoading(false);
             } catch (err) {
@@ -52,7 +53,7 @@ const BookAppointment = () => {
     const handleSubmit = async () => {
         const validationError = validateAppointment();
         if (validationError) {
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: validationError,
                 icon: 'error',
@@ -69,8 +70,8 @@ const BookAppointment = () => {
                 date: date.toISOString(),
                 time: time.format('HH:mm'),
             };
-            const response = await axios.post('http://localhost:3001/appointments', appointmentData);
-            Swal.fire({
+            const response = await api.post(endpoints.appointments, appointmentData);
+            swal.fire({
                 title: 'Success!',
                 text: 'Appointment booked successfully.',
                 icon: 'success',
@@ -83,7 +84,7 @@ const BookAppointment = () => {
         } catch (err) {
             console.error('Error booking appointment:', err);
             const errorMessage = err.response?.data?.error || 'Failed to book appointment. Please try again later.';
-            Swal.fire({
+            swal.fire({
                 title: 'Error!',
                 text: errorMessage,
                 icon: 'error',
@@ -183,14 +184,14 @@ const BookAppointment = () => {
                                         value={date}
                                         onChange={(newValue) => setDate(newValue)}
                                         shouldDisableDate={shouldDisableDate}
-                                        renderInput={(params) => <TextField {...params} />}
+                                        slotProps={{ textField: { fullWidth: true } }}
                                         minDate={dayjs()}
                                     />
                                     <TimePicker
                                         label="Select Time"
                                         value={time}
                                         onChange={(newValue) => setTime(newValue)}
-                                        renderInput={(params) => <TextField {...params} />}
+                                        slotProps={{ textField: { fullWidth: true } }}
                                         minTime={dayjs().set('hour', 9).set('minute', 0)}
                                         maxTime={dayjs().set('hour', 17).set('minute', 0)}
                                     />

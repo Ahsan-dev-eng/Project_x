@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
-import { Container, Grid, Typography, Box, CircularProgress, Alert } from '@mui/material';
+import { Container, GridLegacy as Grid, Typography, Box, CircularProgress, Alert } from '@mui/material';
+import api from '../../../services/api';
+import endpoints from '../../../services/endpoints';
 import MedicineInfo from '../../Shared/MedicineInfo/MedicineInfo';
 
 const Medicines = () => {
@@ -11,7 +12,7 @@ const Medicines = () => {
     useEffect(() => {
         const fetchTopRatedMedicines = async () => {
             try {
-                const response = await axios.get('http://localhost:3001/medicine_info', {
+                const response = await api.get(endpoints.medicines, {
                     params: { top_rated: true, limit: 100 }
                 });
                 console.log('API Response:', response.data);
@@ -59,9 +60,7 @@ const Medicines = () => {
                     </Alert>
                 ) : (
                     <Grid container spacing={3}>
-                        {medicineInfo
-                            .filter((medicine) => medicine.top_rated) // Fallback filter
-                            .map((medicine) => (
+                        {medicineInfo.map((medicine) => (
                                 <Grid item xs={12} sm={6} md={4} key={medicine._id}>
                                     <MedicineInfo medicineInfo={medicine} />
                                 </Grid>

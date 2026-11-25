@@ -1,6 +1,7 @@
-import axios from 'axios';
 import { useEffect, useState, useCallback } from 'react';
 import { styled } from '@mui/material/styles';
+import api from '../../../../services/api';
+import endpoints from '../../../../services/endpoints';
 import {
     Table,
     TableBody,
@@ -33,9 +34,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import useAuth from '../../../../Hooks/useAuth';
-import Navigations from '../../../Shared/Navigations/Navigations';
-import Footer from '../../../Shared/Footer/Footer';
-import Swal from 'sweetalert2';
+import swal from '../../../../services/notification';
 import { Navigate } from 'react-router-dom';
 
 const StyledTableCell = styled(TableCell)(({ theme }) => ({
@@ -59,7 +58,7 @@ const StyledTableRow = styled(TableRow)(({ theme }) => ({
 }));
 
 const ManageProducts = () => {
-    const { user, token, admin, isLoading } = useAuth();
+    const { user, admin, isLoading } = useAuth();
     const [products, setProducts] = useState([]);
     const [totalProducts, setTotalProducts] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
@@ -87,9 +86,8 @@ const ManageProducts = () => {
                 page,
                 limit: itemsPerPage,
             };
-            const response = await axios.get('http://localhost:3001/medicine_info', {
+            const response = await api.get(endpoints.medicines, {
                 params,
-                headers: { Authorization: `Bearer ${token}` },
             });
             const medicines = Array.isArray(response.data.medicines) ? response.data.medicines : [];
             setProducts(medicines);
@@ -105,10 +103,10 @@ const ManageProducts = () => {
         } finally {
             setLoading(false);
         }
-    }, [searchQuery, priceRange, excellentReview, category, sort, page, token]);
+    }, [searchQuery, priceRange, excellentReview, category, sort, page]);
 
     const handleDelete = useCallback(async (id, medicine_name) => {
-        const result = await Swal.fire({
+        const result = await swal.fire({
             title: 'Are you sure?',
             text: `This will permanently delete ${medicine_name || 'the product'}!`,
             icon: 'warning',
@@ -122,11 +120,9 @@ const ManageProducts = () => {
 
         if (result.isConfirmed) {
             try {
-                const response = await axios.delete(`http://localhost:3001/medicine_info/${id}`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
+                const response = await api.delete(endpoints.medicineById(id));
                 if (response.data.deletedCount > 0) {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Deleted!',
                         text: `${medicine_name || 'The product'} has been deleted.`,
                         icon: 'success',
@@ -139,7 +135,7 @@ const ManageProducts = () => {
                     });
                     loadProducts();
                 } else {
-                    await Swal.fire({
+                    await swal.fire({
                         title: 'Error!',
                         text: 'Product not found.',
                         icon: 'error',
@@ -151,7 +147,7 @@ const ManageProducts = () => {
                 }
             } catch (err) {
                 console.error('Error deleting product:', err);
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: err.response?.data?.error || 'Failed to delete product.',
                     icon: 'error',
@@ -162,15 +158,13 @@ const ManageProducts = () => {
                 });
             }
         }
-    }, [loadProducts, token]);
+    }, [loadProducts]);
 
     const handleToggleTopRated = useCallback(async (id, medicine_name, currentStatus) => {
         try {
-            const response = await axios.patch(`http://localhost:3001/medicine_info/${id}/top-rated`, {}, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            const response = await api.patch(endpoints.topRatedMedicine(id), {});
             if (response.data.top_rated !== undefined) {
-                await Swal.fire({
+                await swal.fire({
                     title: 'Success!',
                     text: `${medicine_name || 'The product'} has been ${response.data.top_rated ? 'marked' : 'unmarked'} as Top Rated.`,
                     icon: 'success',
@@ -183,7 +177,7 @@ const ManageProducts = () => {
                 });
                 loadProducts();
             } else {
-                await Swal.fire({
+                await swal.fire({
                     title: 'Error!',
                     text: 'Failed to update Top Rated status.',
                     icon: 'error',
@@ -195,7 +189,7 @@ const ManageProducts = () => {
             }
         } catch (err) {
             console.error('Error updating top-rated status:', err);
-            await Swal.fire({
+            await swal.fire({
                 title: 'Error!',
                 text: err.response?.data?.error || 'Failed to update Top Rated status.',
                 icon: 'error',
@@ -205,13 +199,13 @@ const ManageProducts = () => {
                 position: 'top-end',
             });
         }
-    }, [loadProducts, token]);
+    }, [loadProducts]);
 
     useEffect(() => {
-        if (admin && token) {
+        if (admin) {
             loadProducts();
         }
-    }, [loadProducts, admin, token]);
+    }, [loadProducts, admin]);
 
     if (isLoading || !user.email) {
         return (
@@ -274,7 +268,7 @@ const ManageProducts = () => {
                                 ),
                                 endAdornment: searchQuery && (
                                     <InputAdornment position="end">
-                                        <IconButton onClick={() => setSearchQuery('')}>
+                                        <IconButton onClick={() => { setSearchQuery(''); setPage(1); }}>
                                             <ClearIcon />
                                         </IconButton>
                                     </InputAdornment>
@@ -348,7 +342,7 @@ const ManageProducts = () => {
                                 >
                                     <MenuItem value="price-asc">Price: Low to High</MenuItem>
                                     <MenuItem value="price-desc">Price: High to Low</MenuItem>
-                                    <MenuItem value="best-reviews">Best Reviews</MenuItem>
+                                    <MenuItem value="review-desc">Best Reviews</MenuItem>
                                 </Select>
                             </FormControl>
                             <Button
@@ -401,7 +395,7 @@ const ManageProducts = () => {
                                                         src={product.image_url}
                                                         alt={product.medicine_name}
                                                         sx={{ width: 50, height: 50, objectFit: 'cover' }}
-                                                        onError={(e) => (e.target.src = '/path/to/fallback-image.jpg')}
+                                                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
                                                     />
                                                 </StyledTableCell>
                                                 <StyledTableCell align="right">
