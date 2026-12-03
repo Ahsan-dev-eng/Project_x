@@ -6,6 +6,7 @@ import Search from '@mui/icons-material/Search';
 import ShoppingCart from '@mui/icons-material/ShoppingCart';
 import MedicalServices from '@mui/icons-material/MedicalServices';
 import Dashboard from '@mui/icons-material/Dashboard';
+import Description from '@mui/icons-material/Description';
 import PersonOutline from '@mui/icons-material/PersonOutline';
 import useAuth from '../../Hooks/useAuth';
 import { useCart } from '../../Context/CartProvider';
@@ -24,12 +25,22 @@ const MobileBottomNav = () => {
         { label: 'Explore', path: '/explore', icon: Search },
         { label: 'Cart', path: '/purchase', icon: ShoppingCart, badge: count },
         { label: 'Doctors', path: '/doctors', icon: MedicalServices },
-        user?.email
-            ? { label: 'Dashboard', path: '/dashboard', icon: Dashboard }
-            : { label: 'Login', path: '/login', icon: PersonOutline },
+        ...(user?.email
+            ? [
+                { label: 'Records', path: '/dashboard/records', icon: Description },
+                { label: 'Dashboard', path: '/dashboard', icon: Dashboard },
+            ]
+            : [{ label: 'Login', path: '/login', icon: PersonOutline }]),
     ];
 
-    const isActive = (path) => location.pathname === path || location.pathname.startsWith(`${path}/`);
+    /**
+     * The most specific matching path wins, so the `/dashboard/records` tab is
+     * highlighted on its own instead of lighting up `/dashboard` as well.
+     */
+    const activePath = items
+        .map((item) => item.path)
+        .filter((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
+        .sort((a, b) => b.length - a.length)[0];
 
     return (
         <Paper
@@ -54,7 +65,7 @@ const MobileBottomNav = () => {
             }}
         >
             {items.map((item) => {
-                const active = isActive(item.path);
+                const active = item.path === activePath;
                 const Icon = item.icon;
                 return (
                     <Box
@@ -67,7 +78,7 @@ const MobileBottomNav = () => {
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            minWidth: 56,
+                            minWidth: { xs: 52, sm: 56 },
                             minHeight: 52,
                             borderRadius: 2,
                             textDecoration: 'none',

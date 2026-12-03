@@ -64,7 +64,7 @@ const NavDrawer = ({ items, user, cartCount, onClose, onLogout }) => (
             <Divider sx={{ my: 2 }} />
 
             {user?.email ? (
-                <ListItem disablePadding>
+                <ListItem disablePadding component="div">
                     <ListItem onClick={onLogout} sx={{ ...drawerLinkSx, cursor: 'pointer' }}>
                         <Typography sx={{ fontWeight: 600 }}>Log out</Typography>
                     </ListItem>

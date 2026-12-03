@@ -9,6 +9,8 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import InventoryIcon from '@mui/icons-material/Inventory2';
 import GroupIcon from '@mui/icons-material/Group';
+import MedicalInformationIcon from '@mui/icons-material/MedicalInformation';
+import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import { useNavigate, Routes, Route, useLocation } from 'react-router-dom';
 import DashboardHome from '../DashboardHome/DashboardHome';
 import MyOrders from '../MyOrders/MyOrders';
@@ -23,6 +25,8 @@ import useAuth from '../../../Hooks/useAuth';
 import Footer from '../../Shared/Footer/Footer';
 import MyAppointment from '../MyAppointment/MyAppointment';
 import ManageAppointments from '../AdminPanel/ManageAppointments/ManageAppointments';
+import ManageDoctors from '../AdminPanel/ManageDoctors/ManageDoctors';
+import ManageDoctorDetails from '../AdminPanel/ManageDoctors/ManageDoctorDetails';
 import DashboardLayout from '../../../components/layout/DashboardLayout';
 
 const Dashboard = () => {
@@ -36,7 +40,9 @@ const Dashboard = () => {
         { text: admin ? 'Make Admin' : 'Make Payment', path: admin ? 'makeadmin' : 'makepayment', icon: admin ? <GroupIcon /> : <PaymentIcon />, adminOnly: false },
         { text: admin ? 'Add Product' : 'Review', path: admin ? 'addproducts' : 'review', icon: <RateReviewIcon />, adminOnly: false },
         { text: admin ? 'Manage Appointments' : 'My Appointments', path: admin ? 'manageappointments' : 'myappointments', icon: <EventNoteIcon />, adminOnly: false },
+        { text: 'My Health Records', path: 'records', icon: <MedicalInformationIcon />, adminOnly: false },
         { text: 'Manage Products', path: 'manageproducts', icon: <InventoryIcon />, adminOnly: true },
+        { text: 'Manage Doctors', path: 'managedoctors', icon: <LocalHospitalIcon />, adminOnly: true },
         { text: 'Go Back', path: null, icon: <ArrowBackIcon />, adminOnly: false, action: () => navigate('/', { replace: true }) },
         { text: 'Log Out', path: null, icon: <LogoutIcon />, adminOnly: false, action: logout },
     ];
@@ -81,6 +87,8 @@ const Dashboard = () => {
                 <Route path="addproducts" element={<AdminRoute><AddProducts /></AdminRoute>} />
                 <Route path="manageproducts" element={<AdminRoute><ManageProducts /></AdminRoute>} />
                 <Route path="manageappointments" element={<AdminRoute><ManageAppointments /></AdminRoute>} />
+                <Route path="managedoctors" element={<AdminRoute><ManageDoctors /></AdminRoute>} />
+                <Route path="managedoctors/:id" element={<AdminRoute><ManageDoctorDetails /></AdminRoute>} />
             </Routes>
             <Footer />
         </DashboardLayout>

@@ -16,6 +16,9 @@ import {
     InputLabel,
     FormControl,
 } from '@mui/material';
+import MedicalServicesIcon from '@mui/icons-material/MedicalServices';
+import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
+import { Link } from 'react-router-dom';
 import DoctorsInfo from '../Shared/DoctorsInfo/DoctorsInfo';
 import debounce from 'lodash.debounce';
 import api from '../../services/api';
@@ -204,6 +207,38 @@ const Doctors = () => {
                     >
                         Our Doctors
                     </Typography>
+
+                    {/* Entry points for the doctor self-registration flow. Both
+                        routes are protected, so an anonymous visitor is sent
+                        through the existing login flow. */}
+                    <Box
+                        sx={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'center',
+                            gap: 1.5,
+                            mb: 4,
+                        }}
+                    >
+                        <Button
+                            component={Link}
+                            to="/doctor/apply"
+                            variant="outlined"
+                            color="primary"
+                            startIcon={<MedicalServicesIcon />}
+                        >
+                            Are you a doctor? Apply to join MediMart
+                        </Button>
+                        <Button
+                            component={Link}
+                            to="/doctor/application/status"
+                            variant="text"
+                            color="primary"
+                            startIcon={<AssignmentTurnedInIcon />}
+                        >
+                            Check my application status
+                        </Button>
+                    </Box>
 
 
                     {/* Search and Filters */}

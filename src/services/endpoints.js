@@ -38,6 +38,14 @@ export const endpoints = {
     doctorById: (id) => `/doctor_info/${id}`,
     doctorAvailability: (id) => `/doctors/${id}/availability`,
 
+    // Doctor self-registration and verification (Module 4)
+    doctorApplication: '/doctor/application',
+    doctorApplicationStatus: '/doctor/application/status',
+    doctorApplicationResubmit: '/doctor/application/resubmit',
+    adminDoctors: '/admin/doctors',
+    adminDoctorVerify: (id) => `/admin/doctors/${id}/verify`,
+    adminDoctorCredential: (id, fileIndex) => `/admin/doctors/${id}/credentials/${fileIndex}`,
+
     // Content
     reviews: '/reviews',
     categories: '/categories',
@@ -55,6 +63,23 @@ export const endpoints = {
     statsTotalSales: '/stats/total-sales',
     statsTopProducts: '/stats/top-products',
     statsTotalUsers: '/stats/total-users',
+
+    // Patient health records
+    healthRecordsOverview: '/health-records/overview',
+    healthRecordProfile: '/health-records/profile',
+    healthRecordHistory: '/health-records/history',
+    healthRecordHistoryById: (id) => `/health-records/history/${id}`,
+    healthRecordAllergies: '/health-records/allergies',
+    healthRecordAllergyById: (id) => `/health-records/allergies/${id}`,
+    healthRecordDocuments: '/health-records/documents',
+    healthRecordDocumentById: (id) => `/health-records/documents/${id}`,
+    healthRecordDocumentDownload: (id) => `/health-records/documents/${id}/download`,
+    healthRecordPrescriptions: '/health-records/prescriptions',
+    healthRecordConsultations: '/health-records/consultations',
+    healthRecordAccessGrants: '/health-records/access/grants',
+    healthRecordAccessGrant: '/health-records/access/grant',
+    healthRecordAccessRevoke: (id) => `/health-records/access/grants/${id}/revoke`,
+    healthRecordAccessLogs: '/health-records/access/logs',
 };
 
 export default endpoints;
