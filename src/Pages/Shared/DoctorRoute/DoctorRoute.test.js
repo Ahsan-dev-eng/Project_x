@@ -66,6 +66,21 @@ describe('DoctorRoute access control', () => {
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
     });
 
+    test('sends a signed-out visitor to the login page instead of waiting for the profile', () => {
+        // A finished sign-out leaves the profile unloaded, so the guard must
+        // redirect rather than keep the spinner on the screen for ever.
+        mockUseAuth.mockReturnValue(authState({ user: {}, profileLoaded: false }));
+
+        renderGuard();
+
+        expect(mockNavigate).toHaveBeenCalledWith(
+            '/login',
+            expect.objectContaining({ from: expect.any(Object) })
+        );
+        expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+        expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
+    });
+
     test('refuses an ordinary User account', async () => {
         mockUseAuth.mockReturnValue(authState({ role: 'User' }));
 

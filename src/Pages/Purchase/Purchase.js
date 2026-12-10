@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import {
     Container,
@@ -21,11 +21,20 @@ import {
     TableContainer,
     Paper,
     Divider,
+    FormControl,
+    FormControlLabel,
+    FormLabel,
+    Radio,
+    RadioGroup,
+    Stack,
+    Chip,
 } from '@mui/material';
 import PhoneOutlined from '@mui/icons-material/PhoneOutlined';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
+import PaymentsIcon from '@mui/icons-material/Payments';
 import swal from '../../services/notification';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -38,29 +47,77 @@ import Navigations from '../Shared/Navigations/Navigations';
 import Footer from '../Shared/Footer/Footer';
 import Chatbot from '../Home/Banner/Chatbot';
 import { changeCartQuantity } from '../../services/cart';
+import {
+    clearOrderAttempt,
+    describeOrderError,
+    fetchCartAvailability,
+    isAmbiguousOrderError,
+    orderFulfillmentLabel,
+    orderFulfillmentTone,
+    orderPaymentLabel,
+    orderPaymentTone,
+    placeOrder,
+    rememberPendingOrder,
+    resolveOrderIdempotencyKey,
+} from '../../services/orderService';
 
 const Purchase = () => {
     const { user, isLoading: authLoading, authError } = useAuth();
-    const { items: cart, refreshCart, updateItems, clearCart } = useCart();
+    const { items: cart, refreshCart, updateItems } = useCart();
     const navigate = useNavigate();
     const location = useLocation();
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [actionError, setActionError] = useState('');
+    /**
+     * True when the outcome of the last attempt is UNKNOWN (a timeout or a
+     * dropped connection). The cart is then left untouched and the customer
+     * is offered a safe retry that reuses the same request.
+     */
+    const [submitUncertain, setSubmitUncertain] = useState(false);
+    /** The payment method the customer selected for this order. */
+    const [paymentMethod, setPaymentMethod] = useState('cod');
+    /** The order the backend created, shown after a cash-on-delivery order. */
+    const [placedOrder, setPlacedOrder] = useState(null);
+    /** The verified stock of the cart lines, keyed by product id. */
+    const [availability, setAvailability] = useState({});
+    /**
+     * The guard against a duplicate submission. The ref is checked BEFORE
+     * React re-renders the disabled button, so a double click can never
+     * start a second request.
+     */
+    const submittingRef = useRef(false);
+    const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+
     const {
         register,
         handleSubmit,
+        setValue,
         formState: { errors },
     } = useForm({
         resolver: zodResolver(orderSchema),
         mode: 'onBlur',
-        defaultValues: { phoneNumber: '', address: '' },
+        defaultValues: { name: '', email: '', phoneNumber: '', address: '' },
     });
 
     const [voucherCode, setVoucherCode] = useState('');
     const [discount, setDiscount] = useState(0);
     const [voucherError, setVoucherError] = useState('');
-    const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+
+    // The delivery name and the email address belong to the account, so they
+    // are filled in as soon as the backend profile is known. The email is
+    // never editable: the backend always uses the authenticated account.
+    useEffect(() => {
+        if (user?.displayName) {
+            setValue('name', user.displayName);
+        }
+    }, [user?.displayName, setValue]);
+
+    useEffect(() => {
+        if (user?.email) {
+            setValue('email', user.email);
+        }
+    }, [user?.email, setValue]);
 
     useEffect(() => {
         if (authLoading) {
@@ -78,6 +135,27 @@ const Purchase = () => {
             })
             .finally(() => setLoading(false));
     }, [user?.email, authLoading, authError, refreshCart]);
+
+    // The stock of the cart lines is read from the catalogue. It is only
+    // shown when the backend actually reports it - an unknown quantity stays
+    // unknown and is never presented as zero or as "available".
+    useEffect(() => {
+        let active = true;
+        if (!cart.length) {
+            setAvailability({});
+            return undefined;
+        }
+        fetchCartAvailability(cart)
+            .then((result) => {
+                if (active) setAvailability(result);
+            })
+            .catch(() => {
+                if (active) setAvailability({});
+            });
+        return () => {
+            active = false;
+        };
+    }, [cart]);
 
     const updateCart = async (updatedCart) => {
         try {
@@ -137,63 +215,113 @@ const Purchase = () => {
         }
     };
 
+    /**
+     * Places the order through the backend.
+     *
+     * The request carries ONLY the delivery details, the payment method and
+     * the idempotency key. The prices, the totals and the medicines are
+     * resolved by the backend from the authenticated customer's cart, so the
+     * browser never decides what an order costs.
+     */
     const handlePlaceOrder = async (values) => {
+        // The ref guards the request itself, so a double click cannot start a
+        // second one even before React re-renders the disabled button.
+        if (submittingRef.current) return;
         if (cart.length === 0) {
             setActionError('Your cart is empty.');
             return;
         }
 
+        submittingRef.current = true;
         setIsPlacingOrder(true);
         setActionError('');
+        setSubmitUncertain(false);
 
         try {
-            const items = cart.map(item => ({
-                productId: item.productId,
-                medicineName: item.medicineName, // Fixed to match cart schema
-                quantity: item.quantity,
-                price: item.price,
-            }));
-            const total_price = calculateTotal();
-            const response = await api.post(endpoints.orders, {
-                email: user.email,
-                name: user.displayName || 'Anonymous',
+            const delivery = {
+                name: values.name,
                 phoneNumber: values.phoneNumber,
                 address: values.address,
-                items,
-                total_price: parseFloat(total_price),
-                status: 'Pending',
+            };
+
+            // The SAME key is reused for a retry of the SAME logical order
+            // (the same cart, the same delivery details and the same payment
+            // method), so the backend returns the original order instead of
+            // creating a second one.
+            const idempotencyKey = resolveOrderIdempotencyKey({
+                cart,
+                delivery,
+                paymentMethod,
             });
-            let cartCleanupFailed = false;
-            try {
-                await clearCart();
-            } catch (cleanupError) {
-                cartCleanupFailed = true;
-                console.error('Order placed, but the cart could not be cleared:', cleanupError);
+
+            const result = await placeOrder({
+                email: user.email,
+                ...delivery,
+                paymentMethod,
+                idempotencyKey,
+            });
+
+            // The attempt succeeded, so the next order starts from scratch.
+            clearOrderAttempt();
+
+            if (paymentMethod === 'stripe') {
+                if (!result.checkoutUrl) {
+                    throw new Error('The payment session could not be created.');
+                }
+
+                // The order of this checkout is remembered so the return page
+                // can ask the backend for its REAL status.
+                rememberPendingOrder({
+                    orderId: result.orderId,
+                    stripeSessionId: result.stripeSessionId,
+                });
+
+                // The Checkout URL is used exactly as the backend returned it.
+                // It is never constructed here.
+                window.location.assign(result.checkoutUrl);
+                return;
             }
+
+            // A cash-on-delivery order is created immediately, but its
+            // payment is NOT collected yet: the backend keeps it pending until
+            // an administrator records the cash collection.
+            setPlacedOrder(result);
             setVoucherCode('');
             setDiscount(0);
+
+            // The backend removes exactly the purchased cart lines, so the
+            // cart is re-read instead of being cleared blindly. Any line the
+            // customer did not buy survives.
+            await refreshCart();
+
             await swal.fire({
-                title: 'Order Placed!',
-                text: cartCleanupFailed
-                    ? `Your order (ID: ${response.data.orderId}) was placed, but the cart could not be cleared automatically.`
-                    : `Your order (ID: ${response.data.orderId}) has been placed successfully.`,
+                title: 'Order placed',
+                text: `Order ${result.orderId} was placed. Payment is pending until the cash is collected on delivery.`,
                 icon: 'success',
-                timer: 2000,
+                timer: 4000,
                 showConfirmButton: false,
                 toast: true,
                 position: 'top-end',
                 background: '#f0fff4',
                 iconColor: '#2e7d32',
             });
-            navigate('/dashboard', { replace: true });
         } catch (err) {
             console.error('Error placing order:', {
                 message: err.message,
                 status: err.response?.status,
                 data: err.response?.data,
             });
-            setActionError(err.response?.data?.error || 'Failed to place order');
+            const uncertain = isAmbiguousOrderError(err);
+            setSubmitUncertain(uncertain);
+            setActionError(describeOrderError(err, 'Failed to place order'));
+
+            // The cart is NEVER cleared after a failed request: the order may
+            // well exist even though the answer never arrived.
+            if (uncertain) {
+                await refreshCart();
+            }
         } finally {
+            submittingRef.current = false;
             setIsPlacingOrder(false);
         }
     };
@@ -257,6 +385,47 @@ const Purchase = () => {
                         {actionError}
                     </Alert>
                 )}
+                {submitUncertain && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        We could not confirm whether your order was placed, so your cart was left
+                        untouched. Check your order history, or press Place order again - the very
+                        same request is reused, so you cannot end up with two orders.
+                    </Alert>
+                )}
+                {placedOrder && (
+                    <Card sx={{ mb: 2, p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
+                        <Stack spacing={1.5}>
+                            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                                Order {placedOrder.orderId} was placed
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary">
+                                Pay the amount of ${placedOrder.total ?? '0.00'} when your medicines are
+                                delivered. The payment is NOT collected yet.
+                            </Typography>
+                            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+                                <Chip
+                                    label={orderPaymentLabel(placedOrder.paymentStatus)}
+                                    color={orderPaymentTone(placedOrder.paymentStatus)}
+                                    size="small"
+                                />
+                                <Chip
+                                    label={orderFulfillmentLabel(placedOrder.fulfillmentStatus)}
+                                    color={orderFulfillmentTone(placedOrder.fulfillmentStatus)}
+                                    size="small"
+                                    variant="outlined"
+                                />
+                            </Stack>
+                            <Box>
+                                <Button
+                                    variant="outlined"
+                                    onClick={() => navigate('/dashboard/myorders')}
+                                >
+                                    View my orders
+                                </Button>
+                            </Box>
+                        </Stack>
+                    </Card>
+                )}
                 <Typography
                     variant="h4"
                     gutterBottom
@@ -303,6 +472,7 @@ const Purchase = () => {
                                             <TableCell>Image</TableCell>
                                             <TableCell>Medicine</TableCell>
                                             <TableCell>Price</TableCell>
+                                            <TableCell>Stock</TableCell>
                                             <TableCell>Quantity</TableCell>
                                             <TableCell>Total</TableCell>
                                             <TableCell>Actions</TableCell>
@@ -331,6 +501,40 @@ const Purchase = () => {
                                                     {item.medicineName || 'Unknown Medicine'}
                                                 </TableCell>
                                                 <TableCell>${(item.price || 0).toFixed(2)}</TableCell>
+                                                <TableCell>
+                                                    {(() => {
+                                                        // The stock is only reported when the
+                                                        // catalogue actually provided it. An
+                                                        // unknown quantity stays "Unknown stock" -
+                                                        // it is never shown as zero and it never
+                                                        // claims that the medicine is available.
+                                                        const stock = availability[item.productId];
+                                                        if (!stock) {
+                                                            return (
+                                                                <Typography variant="body2" color="text.secondary">
+                                                                    —
+                                                                </Typography>
+                                                            );
+                                                        }
+                                                        if (stock.missing) {
+                                                            return (
+                                                                <Chip label="No longer available" color="error" size="small" />
+                                                            );
+                                                        }
+                                                        if (stock.hasUnknownStock) {
+                                                            return (
+                                                                <Chip label={stock.unknownLabel} variant="outlined" size="small" />
+                                                            );
+                                                        }
+                                                        return (
+                                                            <Chip
+                                                                label={`${stock.available} available`}
+                                                                color={stock.available > 0 ? 'success' : 'warning'}
+                                                                size="small"
+                                                            />
+                                                        );
+                                                    })()}
+                                                </TableCell>
                                                 <TableCell>
                                                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                         <IconButton size="small" onClick={() => handleQuantityChange(index, -1)}>
@@ -371,9 +575,13 @@ const Purchase = () => {
                                     </Box>
                                 )}
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', mt: 2 }}>
-                                    <Typography>Total</Typography>
+                                    <Typography>Estimated total</Typography>
                                     <Typography>${calculateTotal()}</Typography>
                                 </Box>
+                                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                                    The final amount is calculated by MediMart from the current
+                                    catalogue prices when the order is placed.
+                                </Typography>
                                 <Box sx={{ mt: 3 }}>
                                     <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'medium' }}>
                                         Voucher Code
@@ -406,6 +614,15 @@ const Purchase = () => {
                                 <Divider sx={{ mb: 2 }} />
                                 <TextField
                                     fullWidth
+                                    label="Full name"
+                                    size="small"
+                                    {...register('name')}
+                                    error={!!errors.name}
+                                    helperText={errors.name?.message}
+                                    sx={{ mb: 2 }}
+                                />
+                                <TextField
+                                    fullWidth
                                     label="Phone number"
                                     type="tel"
                                     {...register('phoneNumber')}
@@ -430,15 +647,45 @@ const Purchase = () => {
                                     helperText={errors.address?.message}
                                     sx={{ mb: 2 }}
                                 />
+                                <FormControl component="fieldset" sx={{ mb: 2 }}>
+                                    <FormLabel component="legend" sx={{ fontWeight: 600 }}>
+                                        Payment method
+                                    </FormLabel>
+                                    <RadioGroup
+                                        value={paymentMethod}
+                                        onChange={(event) => setPaymentMethod(event.target.value)}
+                                    >
+                                        <FormControlLabel
+                                            value="cod"
+                                            control={<Radio />}
+                                            label="Cash on delivery"
+                                        />
+                                        <FormControlLabel
+                                            value="stripe"
+                                            control={<Radio />}
+                                            label="Pay online with card (Stripe)"
+                                        />
+                                    </RadioGroup>
+                                    <Typography variant="caption" color="text.secondary">
+                                        {paymentMethod === 'stripe'
+                                            ? 'You will be redirected to the secure Stripe checkout to pay with your card.'
+                                            : 'Pay the pharmacist when your medicines are delivered. The payment stays pending until it is collected.'}
+                                    </Typography>
+                                </FormControl>
                                 <Button
                                     variant="contained"
                                     color="primary"
                                     size="large"
                                     fullWidth
+                                    startIcon={paymentMethod === 'stripe' ? <PaymentsIcon /> : <LocalShippingIcon />}
                                     onClick={handleSubmit(handlePlaceOrder)}
                                     disabled={cart.length === 0 || isPlacingOrder}
                                 >
-                                    {isPlacingOrder ? 'Placing order…' : 'Place order'}
+                                    {isPlacingOrder
+                                        ? 'Placing order…'
+                                        : paymentMethod === 'stripe'
+                                            ? 'Place order and pay securely'
+                                            : 'Place order'}
                                 </Button>
                             </Card>
                         </Grid>

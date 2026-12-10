@@ -5,6 +5,11 @@ import {
     documentUploadSchema,
     accessGrantSchema,
     doctorApplicationSchema,
+    doctorAvailabilitySchema,
+    DOCTOR_AVAILABILITY_WEEKDAYS,
+    DOCTOR_AVAILABILITY_SLOT_DURATIONS,
+    DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY,
+    isValidIanaTimeZone,
     DOCTOR_CREDENTIAL_MAX_FILES,
     DOCTOR_CREDENTIAL_MAX_SIZE_BYTES,
     DOCTOR_CREDENTIAL_ACCEPTED_TYPES,
@@ -298,5 +303,118 @@ describe('doctorApplicationSchema', () => {
             'image/png',
             'image/webp',
         ]);
+    });
+});
+
+describe('doctorAvailabilitySchema', () => {
+    const validAvailability = {
+        timeZone: 'Asia/Dhaka',
+        slotDurationMinutes: 60,
+        dailyCapacity: 12,
+        weeklyWorkingHours: [{ day: 'Monday', start: '09:00', end: '17:00' }],
+    };
+
+    test('accepts a valid configuration', () => {
+        expect(doctorAvailabilitySchema.safeParse(validAvailability).success).toBe(true);
+    });
+
+    test('accepts a schedule with every weekday closed', () => {
+        // A closed weekday is represented by the ABSENCE of its entry, so an
+        // empty list is a valid configuration.
+        expect(
+            doctorAvailabilitySchema.safeParse({
+                ...validAvailability,
+                weeklyWorkingHours: [],
+            }).success
+        ).toBe(true);
+    });
+
+    test('rejects an invalid time zone', () => {
+        expect(
+            doctorAvailabilitySchema.safeParse({ ...validAvailability, timeZone: 'Not/AZone' }).success
+        ).toBe(false);
+    });
+
+    test('rejects a working-hours range that ends before it starts', () => {
+        const result = doctorAvailabilitySchema.safeParse({
+            ...validAvailability,
+            weeklyWorkingHours: [{ day: 'Monday', start: '09:00', end: '08:00' }],
+        });
+        expect(result.success).toBe(false);
+        expect(result.error.issues[0].message).toBe(
+            'The end time must be after the start time.'
+        );
+    });
+
+    test('rejects two overlapping intervals of the same day', () => {
+        const result = doctorAvailabilitySchema.safeParse({
+            ...validAvailability,
+            weeklyWorkingHours: [
+                { day: 'Monday', start: '09:00', end: '12:00' },
+                { day: 'Monday', start: '11:00', end: '15:00' },
+            ],
+        });
+        expect(result.success).toBe(false);
+        expect(result.error.issues[0].message).toBe(
+            'The working hours of the same day must not overlap.'
+        );
+    });
+
+    test('allows intervals that only touch each other', () => {
+        expect(
+            doctorAvailabilitySchema.safeParse({
+                ...validAvailability,
+                weeklyWorkingHours: [
+                    { day: 'Monday', start: '09:00', end: '12:00' },
+                    { day: 'Monday', start: '12:00', end: '15:00' },
+                ],
+            }).success
+        ).toBe(true);
+    });
+
+    test('rejects an unknown weekday', () => {
+        expect(
+            doctorAvailabilitySchema.safeParse({
+                ...validAvailability,
+                weeklyWorkingHours: [{ day: 'Funday', start: '09:00', end: '17:00' }],
+            }).success
+        ).toBe(false);
+    });
+
+    test('rejects a slot duration the backend does not support', () => {
+        expect(
+            doctorAvailabilitySchema.safeParse({ ...validAvailability, slotDurationMinutes: 25 })
+                .success
+        ).toBe(false);
+    });
+
+    test('rejects a daily capacity outside 1 to 20', () => {
+        expect(
+            doctorAvailabilitySchema.safeParse({ ...validAvailability, dailyCapacity: 0 }).success
+        ).toBe(false);
+        expect(
+            doctorAvailabilitySchema.safeParse({ ...validAvailability, dailyCapacity: 21 }).success
+        ).toBe(false);
+    });
+
+    test('exposes the backend constants it mirrors', () => {
+        expect(DOCTOR_AVAILABILITY_WEEKDAYS).toEqual([
+            'Monday',
+            'Tuesday',
+            'Wednesday',
+            'Thursday',
+            'Friday',
+            'Saturday',
+            'Sunday',
+        ]);
+        expect(DOCTOR_AVAILABILITY_SLOT_DURATIONS).toEqual([15, 30, 45, 60, 90, 120]);
+        expect(DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY).toBe(20);
+    });
+
+    test('recognises only valid IANA time zones', () => {
+        expect(isValidIanaTimeZone('Asia/Dhaka')).toBe(true);
+        expect(isValidIanaTimeZone('UTC')).toBe(true);
+        expect(isValidIanaTimeZone('Not/AZone')).toBe(false);
+        expect(isValidIanaTimeZone('')).toBe(false);
     });
 });

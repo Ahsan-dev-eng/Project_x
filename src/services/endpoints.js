@@ -22,6 +22,9 @@ export const endpoints = {
     orders: '/orders',
     ordersByUser: (email) => `/orders/${email}`,
     orderById: (id) => `/orders/${id}`,
+    // Phase 5.4 - the ONLY way a cash-on-delivery order becomes paid.
+    // It changes the payment state and nothing else.
+    orderMarkCodPaid: (id) => `/orders/${id}/mark-cod-paid`,
 
     // Payments
     payments: '/payments',
@@ -31,6 +34,13 @@ export const endpoints = {
     appointmentsByUser: (email) => `/appointments/${email}`,
     appointmentById: (id) => `/appointments/${id}`,
     appointmentPayment: (id) => `/appointments/${id}/pay`,
+    // Phase 5.2 - patient booking.
+    // The doctor must be APPROVED; the backend answers 404
+    // `appointment/doctor-not-available` for anybody else.
+    appointmentAvailability: (id) => `/appointments/availability/${id}`,
+    // The guarded patient cancellation. It releases the reserved capacity
+    // exactly once and never touches a paid appointment.
+    appointmentCancel: (id) => `/appointments/${id}/cancel`,
 
     // Doctors
     doctors: '/doctor_info',
@@ -45,6 +55,29 @@ export const endpoints = {
     adminDoctors: '/admin/doctors',
     adminDoctorVerify: (id) => `/admin/doctors/${id}/verify`,
     adminDoctorCredential: (id, fileIndex) => `/admin/doctors/${id}/credentials/${fileIndex}`,
+
+    // Doctor dashboard (Phase 2 - backend Phase 1)
+    doctorProfile: '/doctor/profile',
+    doctorDashboardOverview: '/doctor/dashboard/overview',
+
+    // Doctor dashboard (Phase 2 - backend Phase 2)
+    doctorAppointments: '/doctor/appointments',
+    doctorAppointmentById: (id) => `/doctor/appointments/${id}`,
+
+    // Doctor availability configuration (Phase 5.1 - backend Phase 5)
+    // The doctor is resolved from the verified token, so there is NO doctor id
+    // in the path. This is NOT the public `/doctors/:id/availability` route.
+    doctorAvailabilityConfig: '/doctor/availability',
+
+    // Doctor facing patient records (consent aware)
+    doctorPatients: '/health-records/doctor/patients',
+    doctorPatientConsent: (patientId) =>
+        `/health-records/doctor/patients/${encodeURIComponent(patientId)}/consent`,
+    doctorPatientRecords: (patientId) =>
+        `/health-records/doctor/patients/${encodeURIComponent(patientId)}/records`,
+    doctorPatientDocumentDownload: (patientId, documentId) =>
+        `/health-records/doctor/patients/${encodeURIComponent(patientId)}`
+        + `/documents/${encodeURIComponent(documentId)}/download`,
 
     // Content
     reviews: '/reviews',

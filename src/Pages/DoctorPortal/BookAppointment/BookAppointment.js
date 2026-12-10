@@ -1,220 +1,577 @@
-import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
-import { Box, Container, Typography, Button, CircularProgress, Alert, Card, CardMedia, CardContent, GridLegacy as Grid } from '@mui/material';
-import { DatePicker, TimePicker } from '@mui/x-date-pickers';
-import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import dayjs from 'dayjs';
-import swal from '../../../services/notification';
-import api from '../../../services/api';
-import endpoints from '../../../services/endpoints';
-import useAuth from '../../../../src/Hooks/useAuth'; // Adjust path to your AuthContext.js
+/**
+ * ============================================================================
+ *  Patient - Book an appointment
+ * ============================================================================
+ *  The page drives the WHOLE patient booking journey:
+ *
+ *    1. The public profile of the doctor is shown.
+ *    2. The AVAILABLE DATES and SLOTS are read from
+ *       `GET /appointments/availability/:doctorId`.
+ *    3. The patient picks one date and one slot that the backend returned.
+ *    4. `POST /appointments` reserves the slot and creates the Stripe
+ *       Checkout Session.
+ *    5. The patient is redirected to the Checkout URL the BACKEND returned.
+ *
+ *  WHAT THE PAGE NEVER DOES
+ *  ------------------------
+ *  - It never generates a slot of its own. Only the slots the backend
+ *    returned can be picked.
+ *  - It never converts the doctor's local date or time into the browser's
+ *    time zone. The values are displayed and submitted exactly as they were
+ *    received.
+ *  - It never sends a price. The backend resolves the fee.
+ *  - It never marks an appointment as paid. Only the Stripe webhook can do
+ *    that, and the status is always read back from the backend.
+ *
+ *  DUPLICATE SUBMISSION
+ *  --------------------
+ *  The confirm button is disabled while the request is in flight, and the
+ *  request carries an idempotency key that is REUSED for a retry of the
+ *  same logical request. A lost response therefore can never produce a
+ *  second booking.
+ * ============================================================================
+ */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+    Alert,
+    AlertTitle,
+    Box,
+    Button,
+    Card,
+    CardContent,
+    CardMedia,
+    CircularProgress,
+    Container,
+    Divider,
+    GridLegacy as Grid,
+    Paper,
+    Stack,
+    Typography,
+} from '@mui/material';
+import CreditCardIcon from '@mui/icons-material/CreditCard';
+import EventAvailableIcon from '@mui/icons-material/EventAvailable';
+import PublicIcon from '@mui/icons-material/Public';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import StarIcon from '@mui/icons-material/Star';
+import useAuth from '../../../Hooks/useAuth';
 import Navigations from '../../Shared/Navigations/Navigations';
+import ErrorState from '../../../components/healthRecords/ErrorState';
+import LoadingState from '../../../components/healthRecords/LoadingState';
+import AvailabilityPill from '../../../components/ui/AvailabilityPill';
+import {
+    clearBookingAttempt,
+    createAppointment,
+    describeAppointmentError,
+    fetchDoctorAvailability,
+    formatLocalDateKey,
+    formatSlotTime,
+    isAmbiguousBookingError,
+    rememberPendingAppointment,
+    resolveBookingIdempotencyKey,
+} from '../../../services/appointmentService';
+import {
+    describeDoctorProfileError,
+    fetchDoctorProfile,
+} from '../../../services/doctorService';
 
+/**
+ * The number of days the availability request asks for.
+ *
+ * The backend caps the range at 90 days and defaults to 30, so the patient
+ * always sees a full, usable calendar without an unbounded request.
+ */
+const AVAILABILITY_DAYS = 30;
+
+/**
+ * Book an appointment with a doctor.
+ */
 const BookAppointment = () => {
     const { id } = useParams();
+    const navigate = useNavigate();
     const { user } = useAuth();
+
     const [doctor, setDoctor] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    const [date, setDate] = useState(null);
-    const [time, setTime] = useState(null);
+    const [doctorError, setDoctorError] = useState('');
+
+    const [availability, setAvailability] = useState(null);
+    const [availabilityError, setAvailabilityError] = useState('');
+    const [availabilityLoading, setAvailabilityLoading] = useState(true);
+
+    const [selectedDate, setSelectedDate] = useState('');
+    const [selectedTime, setSelectedTime] = useState('');
+
+    const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState('');
+    /** True when the last attempt failed with an unknown outcome. */
+    const [submitAmbiguous, setSubmitAmbiguous] = useState(false);
+
+    /** A late response must never write into an unmounted component. */
+    const mountedRef = useRef(true);
+    /** Guards against a second submit while one is already in flight. */
+    const submittingRef = useRef(false);
 
     useEffect(() => {
-        const fetchDoctor = async () => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    /**
+     * Loads the public profile of the doctor.
+     */
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
             try {
-                const response = await api.get(endpoints.doctorById(id));
-                setDoctor(response.data);
-                setLoading(false);
-            } catch (err) {
-                console.error('Error fetching doctor:', err);
-                setError('Failed to load doctor details. Please try again later.');
-                setLoading(false);
+                const profile = await fetchDoctorProfile(id);
+                if (cancelled) return;
+                setDoctor(profile);
+                setDoctorError('');
+            } catch (error) {
+                if (cancelled) return;
+                setDoctor(null);
+                setDoctorError(describeDoctorProfileError(error));
             }
         };
-        fetchDoctor();
+        load();
+        return () => {
+            cancelled = true;
+        };
     }, [id]);
 
-    const shouldDisableDate = (selectedDate) => {
-        if (!doctor || !doctor.availability || doctor.availability.length === 0) {
-            return false; // No availability specified, allow all dates
+    /**
+     * Loads the available dates and slots of the doctor.
+     */
+    const loadAvailability = useCallback(async () => {
+        setAvailabilityLoading(true);
+        setAvailabilityError('');
+        try {
+            const result = await fetchDoctorAvailability(id, { days: AVAILABILITY_DAYS });
+            if (!mountedRef.current) return;
+            setAvailability(result);
+        } catch (error) {
+            if (!mountedRef.current) return;
+            setAvailability(null);
+            setAvailabilityError(describeAppointmentError(error));
+        } finally {
+            if (mountedRef.current) setAvailabilityLoading(false);
         }
-        const day = dayjs(selectedDate).format('dddd');
-        return !doctor.availability.includes(day);
+    }, [id]);
+
+    useEffect(() => {
+        loadAvailability();
+    }, [loadAvailability]);
+
+    /**
+     * The days that still have at least one free slot.
+     */
+    const bookableDays = useMemo(
+        () => (availability?.days || []).filter((day) => day.availableSlotCount > 0),
+        [availability]
+    );
+
+    /**
+     * The selected day, as the backend described it.
+     */
+    const selectedDay = useMemo(
+        () => (availability?.days || []).find((entry) => entry.date === selectedDate) || null,
+        [availability, selectedDate]
+    );
+
+    /**
+     * The slots of the selected date.
+     */
+    const slots = useMemo(() => (selectedDay ? selectedDay.slots : []), [selectedDay]);
+
+    /**
+     * Chooses a date and clears the time, because a time belongs to exactly
+     * one date.
+     */
+    const handleDateChange = (dateKey) => {
+        setSelectedDate(dateKey);
+        setSelectedTime('');
     };
 
-    const validateAppointment = () => {
-        if (!user?.email) return 'Please log in to book an appointment.';
-        if (!date) return 'Please select a date.';
-        if (!time) return 'Please select a time.';
-        return null;
+    /**
+     * Chooses a time of the selected date.
+     */
+    const handleTimeChange = (time) => {
+        setSelectedTime(time);
     };
 
+    /**
+     * Books the selected slot and redirects to Stripe Checkout.
+     */
     const handleSubmit = async () => {
-        const validationError = validateAppointment();
-        if (validationError) {
-            swal.fire({
-                title: 'Error!',
-                text: validationError,
-                icon: 'error',
-                timer: 2000,
-                showConfirmButton: false,
-            });
-            return;
-        }
+        if (!selectedDate || !selectedTime) return;
+        // The ref guards the request itself, so a double click cannot start
+        // a second one even before React re-renders the disabled button.
+        if (submittingRef.current) return;
+
+        submittingRef.current = true;
+        setSubmitting(true);
+        setSubmitError('');
+        setSubmitAmbiguous(false);
 
         try {
-            const appointmentData = {
+            // The SAME key is reused for a retry of the same slot, so the
+            // backend returns the original booking instead of creating a
+            // second one.
+            const idempotencyKey = resolveBookingIdempotencyKey({
                 doctorId: id,
-                userEmail: user.email,
-                date: date.toISOString(),
-                time: time.format('HH:mm'),
-            };
-            const response = await api.post(endpoints.appointments, appointmentData);
-            swal.fire({
-                title: 'Success!',
-                text: 'Appointment booked successfully.',
-                icon: 'success',
-                timer: 2000,
-                showConfirmButton: false,
+                localDate: selectedDate,
+                time: selectedTime,
             });
-            console.log('Appointment created:', response.data);
-            setDate(null);
-            setTime(null);
-        } catch (err) {
-            console.error('Error booking appointment:', err);
-            const errorMessage = err.response?.data?.error || 'Failed to book appointment. Please try again later.';
-            swal.fire({
-                title: 'Error!',
-                text: errorMessage,
-                icon: 'error',
-                timer: 2000,
-                showConfirmButton: false,
+
+            const booking = await createAppointment({
+                doctorId: id,
+                localDate: selectedDate,
+                time: selectedTime,
+                idempotencyKey,
             });
+
+            if (!mountedRef.current) return;
+
+            if (!booking.checkoutUrl) {
+                throw new Error('The payment session could not be created.');
+            }
+
+            // The appointment of this checkout is remembered so the return
+            // page can ask the backend for its REAL status.
+            rememberPendingAppointment({
+                appointmentId: booking.appointmentId,
+                stripeSessionId: booking.stripeSessionId,
+            });
+
+            // The attempt succeeded, so the next booking starts from scratch.
+            clearBookingAttempt();
+
+            // The Checkout URL is used exactly as the backend returned it. It
+            // is never constructed here.
+            window.location.assign(booking.checkoutUrl);
+        } catch (error) {
+            if (!mountedRef.current) return;
+            setSubmitError(describeAppointmentError(error));
+            setSubmitAmbiguous(isAmbiguousBookingError(error));
+
+            // A slot that was taken in the meantime means the availability on
+            // screen is out of date, so it is refreshed for the patient.
+            const code = error?.response?.data?.code;
+            if (
+                code === 'appointment/slot-not-available' ||
+                code === 'appointment/day-full'
+            ) {
+                setSelectedTime('');
+                loadAvailability();
+            }
+        } finally {
+            submittingRef.current = false;
+            if (mountedRef.current) setSubmitting(false);
         }
     };
 
-    const isFormValid = () => {
-        return user?.email && date && time;
-    };
+    if (doctorError) {
+        return (
+            <>
+                <Navigations />
+                <Container maxWidth="md" sx={{ py: 6 }}>
+                    <ErrorState message={doctorError} />
+                    <Box sx={{ mt: 3, textAlign: 'center' }}>
+                        <Button variant="outlined" onClick={() => navigate('/doctors')}>
+                            Back to our doctors
+                        </Button>
+                    </Box>
+                </Container>
+            </>
+        );
+    }
 
     return (
-      <>
-      <Navigations />
-       <LocalizationProvider dateAdapter={AdapterDayjs}>
-            <Box sx={{ backgroundColor: '#f5f5f5', py: 6 }}>
-                <Container maxWidth="md">
+        <>
+            <Navigations />
+            <Box sx={{ backgroundColor: '#f5f5f5', py: 6, minHeight: '100vh' }}>
+                <Container maxWidth="lg">
                     <Typography
                         variant="h4"
                         align="center"
                         sx={{
                             fontWeight: 'bold',
-                            mb: 6,
+                            mb: 1,
                             color: 'primary.main',
                             textTransform: 'uppercase',
                             letterSpacing: 1.2,
                         }}
                     >
-                        Book Appointment
+                        Book an Appointment
                     </Typography>
-                    {loading ? (
-                        <Box sx={{ display: 'flex', justifyContent: 'center', my: 4 }}>
-                            <CircularProgress color="primary" />
-                        </Box>
-                    ) : error ? (
-                        <Alert severity="error" sx={{ my: 2 }}>
-                            {error}
-                        </Alert>
-                    ) : (
-                        <Grid container spacing={4}>
-                            <Grid item xs={12} md={4}>
-                                <Card sx={{ boxShadow: 3, borderRadius: 2 }}>
-                                    <CardMedia
-                                        component="img"
-                                        height="200"
-                                        image={doctor.image || 'https://via.placeholder.com/200?text=No+Image'}
-                                        alt={doctor.name}
-                                        sx={{ objectFit: 'cover', borderRadius: '4px 4px 0 0' }}
-                                    />
-                                    <CardContent sx={{ textAlign: 'center' }}>
-                                        <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
-                                            Dr. {doctor.name}
-                                        </Typography>
-                                        <Typography variant="body1" color="text.secondary">
-                                            {doctor.specializations || 'N/A'}
-                                        </Typography>
-                                        <Typography variant="body2" color="text.secondary">
-                                            Rating: {doctor.rating || 0}/5
-                                        </Typography>
-                                    </CardContent>
-                                </Card>
-                            </Grid>
-                            <Grid item xs={12} md={8}>
-                                <Typography variant="h5" sx={{ mb: 2, fontWeight: 'bold' }}>
-                                    Appointment Details
-                                </Typography>
-                                <Box sx={{ mb: 2 }}>
-                                    <Typography>
-                                        <Box component="span" sx={{ fontWeight: 'bold' }}>
-                                            Availability:{' '}
-                                        </Box>
-                                        {Array.isArray(doctor.availability) && doctor.availability.length > 0
-                                            ? doctor.availability.join(', ')
-                                            : 'N/A'}
-                                    </Typography>
-                                    <Typography>
-                                        <Box component="span" sx={{ fontWeight: 'bold' }}>
-                                            Consultation Fee:{' '}
-                                        </Box>
-                                        ${doctor.consultation_fee?.toFixed(2) || 'N/A'}
-                                    </Typography>
-                                </Box>
-                                <Typography variant="h6" sx={{ mb: 2 }}>
-                                    Your Email
-                                </Typography>
-                                <Typography sx={{ mb: 4 }}>
-                                    {user?.email || 'Please log in to book an appointment.'}
-                                </Typography>
-                                <Typography variant="h6" sx={{ mb: 2 }}>
-                                    Select Date and Time
-                                </Typography>
-                                <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
-                                    <DatePicker
-                                        label="Select Date"
-                                        value={date}
-                                        onChange={(newValue) => setDate(newValue)}
-                                        shouldDisableDate={shouldDisableDate}
-                                        slotProps={{ textField: { fullWidth: true } }}
-                                        minDate={dayjs()}
-                                    />
-                                    <TimePicker
-                                        label="Select Time"
-                                        value={time}
-                                        onChange={(newValue) => setTime(newValue)}
-                                        slotProps={{ textField: { fullWidth: true } }}
-                                        minTime={dayjs().set('hour', 9).set('minute', 0)}
-                                        maxTime={dayjs().set('hour', 17).set('minute', 0)}
-                                    />
-                                </Box>
-                                <Button
-                                    variant="contained"
-                                    color="primary"
-                                    fullWidth
-                                    onClick={handleSubmit}
-                                    disabled={!isFormValid()}
-                                    sx={{ mt: 4, py: 1.5, fontSize: '1rem' }}
-                                >
-                                    Confirm Appointment
-                                </Button>
-                            </Grid>
+                    <Typography variant="body2" align="center" color="text.secondary" sx={{ mb: 4 }}>
+                        Appointments are confirmed after a secure card payment.
+                    </Typography>
+
+                    <Grid container spacing={4}>
+                        <Grid item xs={12} md={4}>
+                            <Card
+                                sx={{
+                                    boxShadow: 3,
+                                    borderRadius: 2,
+                                    position: { md: 'sticky' },
+                                    top: { md: 90 },
+                                }}
+                            >
+                                {!doctor ? (
+                                    <Box sx={{ p: 3 }}>
+                                        <LoadingState label="Loading the doctor…" minHeight={180} />
+                                    </Box>
+                                ) : (
+                                    <>
+                                        <CardMedia
+                                            component="img"
+                                            height="200"
+                                            image={doctor.image || 'https://via.placeholder.com/200?text=No+Image'}
+                                            alt={doctor.name}
+                                            sx={{ objectFit: 'cover', borderRadius: '4px 4px 0 0' }}
+                                        />
+                                        <CardContent>
+                                            <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
+                                                Dr. {doctor.name}
+                                            </Typography>
+                                            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                                                {doctor.specializations || 'N/A'}
+                                            </Typography>
+                                            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 1 }}>
+                                                <StarIcon color="warning" fontSize="small" />
+                                                <Typography variant="body2">{doctor.rating || 0}/5</Typography>
+                                            </Stack>
+                                            <Typography variant="body2" color="text.secondary">
+                                                <strong>Department:</strong> {doctor.department || 'N/A'}
+                                            </Typography>
+                                            <Typography variant="body2" color="text.secondary">
+                                                <strong>Hospital:</strong> {doctor.hospital || 'N/A'}
+                                            </Typography>
+                                            <Typography variant="body2" color="text.secondary">
+                                                <strong>Qualifications:</strong> {doctor.qualifications || 'N/A'}
+                                            </Typography>
+                                            {doctor.consultationFee !== null && (
+                                                <Typography
+                                                    variant="h6"
+                                                    sx={{ mt: 1.5, color: 'primary.main', fontWeight: 700 }}
+                                                >
+                                                    ${doctor.consultationFee.toFixed(2)}
+                                                </Typography>
+                                            )}
+                                        </CardContent>
+                                    </>
+                                )}
+                            </Card>
                         </Grid>
-                    )}
+
+                        <Grid item xs={12} md={8}>
+                            <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3, boxShadow: 2 }}>
+                                <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1 }}>
+                                    Choose a date and time
+                                </Typography>
+
+                                {availability?.timeZone && (
+                                    <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 2 }}>
+                                        <PublicIcon fontSize="small" color="action" />
+                                        <Typography variant="caption" color="text.secondary">
+                                            All times are shown in the doctor’s time zone ({availability.timeZone}).
+                                        </Typography>
+                                    </Stack>
+                                )}
+
+                                {availabilityLoading ? (
+                                    <LoadingState label="Loading available times…" minHeight={200} />
+                                ) : availabilityError ? (
+                                    <ErrorState
+                                        message={availabilityError}
+                                        onRetry={loadAvailability}
+                                        retryLabel="Refresh availability"
+                                    />
+                                ) : (
+                                    <>
+                                        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+                                            Available dates
+                                        </Typography>
+                                        {bookableDays.length === 0 ? (
+                                            <Alert severity="info" sx={{ mb: 3 }}>
+                                                This doctor has no open appointment slots in the coming weeks.
+                                            </Alert>
+                                        ) : (
+                                            <Stack
+                                                direction="row"
+                                                spacing={1}
+                                                useFlexGap
+                                                flexWrap="wrap"
+                                                sx={{ mb: 3 }}
+                                            >
+                                                {bookableDays.map((day) => (
+                                                    <Button
+                                                        key={day.date}
+                                                        onClick={() => handleDateChange(day.date)}
+                                                        variant={selectedDate === day.date ? 'contained' : 'outlined'}
+                                                        size="small"
+                                                        aria-pressed={selectedDate === day.date}
+                                                        sx={{ minWidth: 128, flexDirection: 'column', py: 1 }}
+                                                    >
+                                                        <span>{day.weekday || formatLocalDateKey(day.date)}</span>
+                                                        <span style={{ fontSize: '0.72rem', opacity: 0.8 }}>
+                                                            {formatLocalDateKey(day.date)}
+                                                        </span>
+                                                    </Button>
+                                                ))}
+                                            </Stack>
+                                        )}
+
+                                        {selectedDate && (
+                                            <>
+                                                <Stack
+                                                    direction="row"
+                                                    spacing={1}
+                                                    alignItems="center"
+                                                    justifyContent="space-between"
+                                                    sx={{ mb: 1 }}
+                                                >
+                                                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                                                        Available times on{' '}
+                                                        {formatLocalDateKey(selectedDate, selectedDay?.weekday)}
+                                                    </Typography>
+                                                    <Button
+                                                        size="small"
+                                                        startIcon={<RefreshIcon />}
+                                                        onClick={loadAvailability}
+                                                        disabled={availabilityLoading}
+                                                    >
+                                                        Refresh
+                                                    </Button>
+                                                </Stack>
+
+                                                {slots.length === 0 ? (
+                                                    <Alert severity="info" sx={{ mb: 3 }}>
+                                                        No times are free on this date. Please choose another date.
+                                                    </Alert>
+                                                ) : (
+                                                    <Stack
+                                                        direction="row"
+                                                        spacing={1}
+                                                        useFlexGap
+                                                        flexWrap="wrap"
+                                                        sx={{ mb: 3 }}
+                                                    >
+                                                        {slots.map((slot) => (
+                                                            <Button
+                                                                key={slot.time}
+                                                                onClick={() => handleTimeChange(slot.time)}
+                                                                variant={selectedTime === slot.time ? 'contained' : 'outlined'}
+                                                                size="small"
+                                                                aria-pressed={selectedTime === slot.time}
+                                                            >
+                                                                {formatSlotTime(slot)}
+                                                            </Button>
+                                                        ))}
+                                                    </Stack>
+                                                )}
+
+                                                {selectedDay && selectedDay.remaining > 0 && (
+                                                    <Typography variant="caption" color="text.secondary">
+                                                        {selectedDay.remaining} of {selectedDay.capacity} daily places
+                                                        still available.
+                                                    </Typography>
+                                                )}
+                                            </>
+                                        )}
+                                    </>
+                                )}
+
+                                <Divider sx={{ my: 3 }} />
+
+                                {selectedDate && selectedTime && (
+                                    <Stack
+                                        direction="row"
+                                        spacing={1}
+                                        alignItems="center"
+                                        sx={{ mb: 2, flexWrap: 'wrap', gap: 1 }}
+                                    >
+                                        <AvailabilityPill
+                                            label={formatLocalDateKey(selectedDate, selectedDay?.weekday)}
+                                            tone="primary"
+                                        />
+                                        <AvailabilityPill
+                                            label={formatSlotTime({ time: selectedTime })}
+                                            tone="primary"
+                                        />
+                                        <AvailabilityPill label="Paid by card (Stripe)" tone="neutral" />
+                                    </Stack>
+                                )}
+
+                                {submitError && (
+                                    <Alert severity={submitAmbiguous ? 'warning' : 'error'} sx={{ mb: 2 }}>
+                                        <AlertTitle sx={{ fontWeight: 700 }}>
+                                            {submitAmbiguous
+                                                ? 'We could not confirm your booking'
+                                                : 'Your booking could not be completed'}
+                                        </AlertTitle>
+                                        {submitError}
+                                        {submitAmbiguous && (
+                                            <Typography variant="body2" sx={{ mt: 1 }}>
+                                                Your slot may still have been reserved. Pressing confirm again is
+                                                safe - the same request is reused, so you cannot end up with two
+                                                appointments.
+                                            </Typography>
+                                        )}
+                                    </Alert>
+                                )}
+
+                                {!user?.email ? (
+                                    <Alert severity="info">
+                                        Please sign in to book an appointment.
+                                    </Alert>
+                                ) : (
+                                    <Button
+                                        variant="contained"
+                                        color="primary"
+                                        size="large"
+                                        fullWidth
+                                        onClick={handleSubmit}
+                                        disabled={!selectedDate || !selectedTime || submitting}
+                                        startIcon={
+                                            submitting ? (
+                                                <CircularProgress size={20} color="inherit" />
+                                            ) : (
+                                                <EventAvailableIcon />
+                                            )
+                                        }
+                                        sx={{ py: 1.5 }}
+                                    >
+                                        {submitting
+                                            ? 'Preparing your booking…'
+                                            : 'Confirm and pay securely'}
+                                    </Button>
+                                )}
+
+                                <Stack
+                                    direction="row"
+                                    spacing={1}
+                                    alignItems="center"
+                                    justifyContent="center"
+                                    sx={{ mt: 2 }}
+                                >
+                                    <CreditCardIcon fontSize="small" color="action" />
+                                    <Typography variant="caption" color="text.secondary">
+                                        Payment is taken on Stripe’s secure checkout page. The final price is
+                                        confirmed by MediMart when your booking is created.
+                                    </Typography>
+                                </Stack>
+                            </Paper>
+                        </Grid>
+                    </Grid>
                 </Container>
             </Box>
-        </LocalizationProvider> 
-        
-      </>
+        </>
     );
 };
 
 export default BookAppointment;
+

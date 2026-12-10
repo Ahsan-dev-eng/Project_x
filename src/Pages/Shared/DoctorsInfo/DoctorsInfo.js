@@ -20,6 +20,7 @@ const DoctorsInfo = ({ doctorInfo }) => {
         hospital,
         consultation_fee,
         rating,
+        verificationStatus,
     } = doctorInfo;
     const prefersReducedMotion = useReducedMotion();
 
@@ -27,6 +28,16 @@ const DoctorsInfo = ({ doctorInfo }) => {
     const isAvailableToday = availabilityDays.includes(
         new Date().toLocaleDateString('en-US', { weekday: 'long' })
     );
+
+    /**
+     * Only an APPROVED doctor can be booked.
+     *
+     * The backend enforces the same rule: both the availability endpoint and
+     * the booking endpoint answer 404 `appointment/doctor-not-available` for
+     * a doctor that is not approved. The directory therefore never offers a
+     * booking that the backend would refuse.
+     */
+    const isBookable = verificationStatus === 'approved';
 
     return (
         <motion.div
@@ -175,17 +186,30 @@ const DoctorsInfo = ({ doctorInfo }) => {
                 </Typography>
             </CardContent>
             <Box sx={{ p: 2, pt: 0 }}>
-                <Button
-                    component={Link}
-                    to={`/book/${_id}`}
-                    variant="contained"
-                    color="primary"
-                    fullWidth
-                    size="large"
-                    startIcon={<EventAvailableIcon />}
-                >
-                    Book Appointment
-                </Button>
+                {isBookable ? (
+                    <Button
+                        component={Link}
+                        to={`/book/${_id}`}
+                        variant="contained"
+                        color="primary"
+                        fullWidth
+                        size="large"
+                        startIcon={<EventAvailableIcon />}
+                    >
+                        Book Appointment
+                    </Button>
+                ) : (
+                    <Button
+                        variant="outlined"
+                        color="inherit"
+                        fullWidth
+                        size="large"
+                        disabled
+                        startIcon={<EventAvailableIcon />}
+                    >
+                        Booking unavailable
+                    </Button>
+                )}
             </Box>
         </Card>
         </motion.div>

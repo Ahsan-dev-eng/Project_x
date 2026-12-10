@@ -1,3 +1,23 @@
+/**
+ * ============================================================================
+ *  Patient - My medicine orders
+ * ============================================================================
+ *  The page reads `GET /orders/:email`, which the backend answers for the
+ *  OWNING patient only, so the history of another patient is never
+ *  readable.
+ *
+ *  TWO STATES, TWO LABELS
+ *  ----------------------
+ *  The backend keeps the FULFILLMENT of an order (`pending`, `confirmed`,
+ *  `shipped`, `delivered`, `cancelled`) and its PAYMENT (`pending`, `paid`,
+ *  `failed`, `refunded`, `refund_pending`) apart. The page therefore shows
+ *  them as two separate chips - a paid order is NOT a shipped order, and a
+ *  pending cash-on-delivery order is NOT a cancelled order.
+ *
+ *  A LEGACY order predates the canonical lifecycle, so it keeps the single
+ *  legacy status chip it always had.
+ * ============================================================================
+ */
 import React, { useEffect, useState, useCallback } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import api from '../../../services/api';
@@ -14,12 +34,23 @@ import {
     Card,
     CardContent,
     Chip,
+    Stack,
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CreditCard from '@mui/icons-material/CreditCard';
 import Footer from '../../Shared/Footer/Footer';
 import swal from '../../../services/notification';
 import { payForOrder } from '../../../services/payments';
+import AvailabilityPill from '../../../components/ui/AvailabilityPill';
+import {
+    describeOrderError,
+    fetchOrdersByEmail,
+    isCanonicalOrder,
+    orderFulfillmentLabel,
+    orderFulfillmentTone,
+    orderPaymentLabel,
+    orderPaymentTone,
+} from '../../../services/orderService';
 
 const MyOrders = () => {
     const { user, isLoading: authLoading } = useAuth();
@@ -38,18 +69,7 @@ const MyOrders = () => {
         }
         setLoading(true);
         try {
-            const response = await api.get(endpoints.ordersByUser(user.email));
-            console.log('API Response:', response.data);
-            const orders = Array.isArray(response.data) ? response.data : [];
-            orders.forEach((order, index) => {
-                console.log(`Order ${index + 1}:`, {
-                    id: order._id,
-                    email: order.email,
-                    name: order.name,
-                    status: order.status,
-                    items: order.items,
-                });
-            });
+            const orders = await fetchOrdersByEmail(user.email);
             setOrdersInfo(orders);
             setError('');
         } catch (err) {
@@ -57,7 +77,7 @@ const MyOrders = () => {
             setError(
                 err.response?.status === 404
                     ? 'No orders found for this user'
-                    : err.response?.data?.error || 'Failed to load orders'
+                    : describeOrderError(err, 'Failed to load orders')
             );
             setOrdersInfo([]);
         } finally {
@@ -72,8 +92,17 @@ const MyOrders = () => {
     }, [authLoading, user?.email, fetchOrders]);
 
     const handleCancelNow = useCallback(
-        async (id, status) => {
-            if (status === 'Paid' || status === 'Shipped') {
+        async (id, status, order) => {
+            // A canonical order is soft-cancelled by the backend (its stock
+            // reservation is released and it stays in the history), so the
+            // list is re-read afterwards instead of being filtered locally.
+            const canonical = isCanonicalOrder(order);
+            const isPaid = canonical ? order.paymentStatus === 'paid' : status === 'Paid';
+            const isShipped = canonical
+                ? ['shipped', 'delivered'].includes(order.fulfillmentStatus)
+                : status === 'Shipped';
+
+            if (isPaid || isShipped) {
                 await swal.fire({
                     title: 'Cannot Cancel!',
                     text: `Cannot cancel a ${status} order.`,
@@ -117,6 +146,12 @@ const MyOrders = () => {
                         iconColor: '#2e7d32',
                     });
                     setOrdersInfo(ordersInfo.filter((order) => order._id !== id));
+                    // A canonical order is soft-cancelled, so it stays in the
+                    // history with its new fulfillment state. The list is
+                    // therefore re-read from the backend.
+                    if (canonical) {
+                        await fetchOrders();
+                    }
                 } catch (err) {
                     console.error('Error cancelling order:', err);
                     await swal.fire({
@@ -137,7 +172,7 @@ const MyOrders = () => {
                 }
             }
         },
-        [ordersInfo]
+        [ordersInfo, fetchOrders]
     );
 
     const handleMakePayment = useCallback(
@@ -389,19 +424,53 @@ const MyOrders = () => {
                                             Phone: {order.phoneNumber || 'N/A'}
                                         </Typography>
                                         <Typography variant="body2">
-                                            Status:{' '}
-                                            <Chip
-                                                label={order.status || 'Pending'}
-                                                color={
-                                                    order.status === 'Paid'
-                                                        ? 'primary'
-                                                        : order.status === 'Shipped'
-                                                        ? 'success'
-                                                        : 'warning'
-                                                }
-                                                size="small"
-                                                sx={{ fontWeight: 500 }}
-                                            />
+                                            {isCanonicalOrder(order) ? (
+                                                <>
+                                                    <Stack
+                                                        direction="row"
+                                                        spacing={1}
+                                                        sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}
+                                                    >
+                                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                                            Payment:
+                                                        </Typography>
+                                                        <AvailabilityPill
+                                                            label={orderPaymentLabel(order.paymentStatus)}
+                                                            tone={orderPaymentTone(order.paymentStatus)}
+                                                        />
+                                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                                            Fulfillment:
+                                                        </Typography>
+                                                        <AvailabilityPill
+                                                            label={orderFulfillmentLabel(order.fulfillmentStatus)}
+                                                            tone={orderFulfillmentTone(order.fulfillmentStatus)}
+                                                        />
+                                                    </Stack>
+                                                    {order.paymentMethod === 'cod'
+                                                    && order.paymentStatus === 'pending' && (
+                                                        <Typography variant="caption" color="text.secondary" display="block">
+                                                            Pay when your medicines are delivered. The payment is
+                                                            recorded once the cash is collected.
+                                                        </Typography>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Status:{' '}
+                                                    <Chip
+                                                        label={order.status || 'Pending'}
+                                                        color={
+                                                            order.status === 'Paid'
+                                                                ? 'primary'
+                                                                : order.status === 'Shipped'
+                                                                ? 'success'
+                                                                : 'warning'
+                                                        }
+                                                        size="small"
+                                                        sx={{ fontWeight: 500 }}
+                                                    />
+                                                </>
+                                            )}
                                         </Typography>
                                         <Typography variant="subtitle2" sx={{ fontWeight: 600, mt: 1 }}>
                                             Items:
@@ -420,15 +489,24 @@ const MyOrders = () => {
                                             </Typography>
                                         )}
                                         <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 1 }}>
-                                            Total Price: ${order.total_price?.toFixed(2) || '0.00'}
+                                            Total Price: ${(
+                                                order.total
+                                                ?? (order.totalPrice != null ? order.totalPrice.toFixed(2) : '0.00')
+                                            )}
                                         </Typography>
                                         <Box sx={{ mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                                             <Button
-                                                onClick={() => handleCancelNow(order._id, order.status)}
+                                                onClick={() => handleCancelNow(order._id, order.status, order)}
                                                 variant="contained"
                                                 color="error"
                                                 size="small"
-                                                disabled={order.status === 'Paid' || order.status === 'Shipped' || cancelLoading === order._id}
+                                                disabled={
+                                                    cancelLoading === order._id
+                                                    || (isCanonicalOrder(order)
+                                                        ? order.paymentStatus === 'paid'
+                                                            || ['shipped', 'delivered'].includes(order.fulfillmentStatus)
+                                                        : order.status === 'Paid' || order.status === 'Shipped')
+                                                }
                                                 startIcon={<DeleteIcon />}
                                                 sx={{
                                                     px: 3,
@@ -443,26 +521,28 @@ const MyOrders = () => {
                                             >
                                                 {cancelLoading === order._id ? 'Cancelling...' : 'Cancel Order'}
                                             </Button>
-                                            <Button
-                                                onClick={() => handleMakePayment(order._id)}
-                                                variant="contained"
-                                                color="success"
-                                                size="small"
-                                                disabled={order.status === 'Paid' || order.status === 'Shipped'}
-                                                startIcon={<CreditCard />}
-                                                sx={{
-                                                    px: 3,
-                                                    borderRadius: 2,
-                                                    '&:hover': {
-                                                        transform: 'scale(1.05)',
-                                                        boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                                                    },
-                                                    transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                                                }}
-                                                aria-label={`Make payment for order ${order._id}`}
-                                            >
-                                                Make Payment
-                                            </Button>
+                                            {!isCanonicalOrder(order) && (
+                                                <Button
+                                                    onClick={() => handleMakePayment(order._id)}
+                                                    variant="contained"
+                                                    color="success"
+                                                    size="small"
+                                                    disabled={order.status === 'Paid' || order.status === 'Shipped'}
+                                                    startIcon={<CreditCard />}
+                                                    sx={{
+                                                        px: 3,
+                                                        borderRadius: 2,
+                                                        '&:hover': {
+                                                            transform: 'scale(1.05)',
+                                                            boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+                                                        },
+                                                        transition: 'transform 0.3s ease, box-shadow 0.3s ease',
+                                                    }}
+                                                    aria-label={`Make payment for order ${order._id}`}
+                                                >
+                                                    Make Payment
+                                                </Button>
+                                            )}
                                         </Box>
                                     </CardContent>
                                 </Card>

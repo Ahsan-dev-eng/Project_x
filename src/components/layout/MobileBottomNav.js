@@ -7,6 +7,7 @@ import ShoppingCart from '@mui/icons-material/ShoppingCart';
 import MedicalServices from '@mui/icons-material/MedicalServices';
 import Dashboard from '@mui/icons-material/Dashboard';
 import Description from '@mui/icons-material/Description';
+import LocalHospital from '@mui/icons-material/LocalHospital';
 import PersonOutline from '@mui/icons-material/PersonOutline';
 import useAuth from '../../Hooks/useAuth';
 import { useCart } from '../../Context/CartProvider';
@@ -16,10 +17,18 @@ import { useCart } from '../../Context/CartProvider';
  * Touch targets are 44px+ and the bar respects safe-area insets on iOS.
  */
 const MobileBottomNav = () => {
-    const { user } = useAuth();
+    const { user, role } = useAuth();
     const { count } = useCart();
     const location = useLocation();
 
+    /**
+     * The bar keeps the SAME number of entries for every signed-in account so
+     * it never overflows a narrow phone screen.
+     *
+     * For a doctor the User-only "Records" tab is replaced by the Doctor
+     * Dashboard tab. The patient's own health records stay reachable through
+     * the "Dashboard" tab, which opens the ordinary User dashboard.
+     */
     const items = [
         { label: 'Home', path: '/home', icon: Home },
         { label: 'Explore', path: '/explore', icon: Search },
@@ -27,7 +36,9 @@ const MobileBottomNav = () => {
         { label: 'Doctors', path: '/doctors', icon: MedicalServices },
         ...(user?.email
             ? [
-                { label: 'Records', path: '/dashboard/records', icon: Description },
+                ...(role === 'Doctor'
+                    ? [{ label: 'Doctor', path: '/doctor/dashboard', icon: LocalHospital }]
+                    : [{ label: 'Records', path: '/dashboard/records', icon: Description }]),
                 { label: 'Dashboard', path: '/dashboard', icon: Dashboard },
             ]
             : [{ label: 'Login', path: '/login', icon: PersonOutline }]),

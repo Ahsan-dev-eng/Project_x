@@ -9,10 +9,12 @@ import Search from '@mui/icons-material/Search';
 import ShoppingCart from '@mui/icons-material/ShoppingCart';
 import MedicalServices from '@mui/icons-material/MedicalServices';
 import Dashboard from '@mui/icons-material/Dashboard';
+import LocalHospital from '@mui/icons-material/LocalHospital';
 import { NavLink, useNavigate } from 'react-router-dom';
 import NavDrawer from '../../../components/layout/NavDrawer';
 import useAuth from '../../../Hooks/useAuth';
 import { useCart } from '../../../Context/CartProvider';
+import swal from '../../../services/notification';
 
 const navItems = [
     { label: 'Home', path: '/home', icon: Home },
@@ -22,7 +24,7 @@ const navItems = [
 ];
 
 const Navigations = () => {
-    const { user, logout } = useAuth();
+    const { user, logout, role } = useAuth();
     const { count } = useCart();
     const navigate = useNavigate();
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -39,18 +41,51 @@ const Navigations = () => {
         }
     };
 
+    /**
+     * Signs the user out and returns to the login page.
+     *
+     * The redirect happens ONLY when Firebase really signed the account out.
+     * A failed sign-out leaves the account signed in, so the visitor stays in
+     * the authenticated experience and the failure is shown instead of a
+     * successful sign-out.
+     */
     const handleLogout = async () => {
-        try {
-            await logout();
-            setMobileOpen(false);
-            navigate('/login', { replace: true });
-        } catch (error) {
+        const result = await logout().catch((error) => {
+            // The hook reports its own failures; this is only a safety net so
+            // a rejected sign-out never navigates as though it had worked.
             console.error('Logout error:', error);
+            return { success: false, error: 'Logout failed. Please try again.' };
+        });
+
+        setMobileOpen(false);
+
+        if (!result?.success) {
+            swal.fire({
+                icon: 'error',
+                title: 'Logout failed',
+                text: result?.error || 'Logout failed. Please try again.',
+                toast: true,
+            });
+            return;
         }
+
+        navigate('/login', { replace: true });
     };
 
+    /**
+     * The Doctor Dashboard is offered ONLY to a doctor account, so the
+     * navigation of an ordinary User and of an administrator stays exactly
+     * as it was. The role comes from the backend profile, never from a
+     * client-side flag.
+     */
     const items = user?.email
-        ? [...navItems, { label: 'Dashboard', path: '/dashboard', icon: Dashboard }]
+        ? [
+            ...navItems,
+            ...(role === 'Doctor'
+                ? [{ label: 'Doctor Dashboard', path: '/doctor/dashboard', icon: LocalHospital }]
+                : []),
+            { label: 'Dashboard', path: '/dashboard', icon: Dashboard },
+        ]
         : navItems;
 
     return (

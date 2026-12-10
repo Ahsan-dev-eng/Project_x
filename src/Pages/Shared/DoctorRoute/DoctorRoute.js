@@ -30,7 +30,15 @@ const DOCTOR_ROLE = 'Doctor';
  * page the account cannot use.
  */
 const DoctorRoute = ({ children }) => {
-    const { user, role, profileLoaded, isLoading } = useAuth();
+    const {
+        user,
+        role,
+        profileLoaded,
+        profileError,
+        profileLoading,
+        retryProfile,
+        isLoading,
+    } = useAuth();
     const location = useLocation();
 
     const [checking, setChecking] = useState(true);
@@ -75,7 +83,9 @@ const DoctorRoute = ({ children }) => {
         };
     }, [user, role, profileLoaded]);
 
-    if (isLoading || !profileLoaded) {
+    // The authentication state is still being restored, so nothing is decided
+    // yet.
+    if (isLoading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
                 <CircularProgress color="primary" />
@@ -83,8 +93,44 @@ const DoctorRoute = ({ children }) => {
         );
     }
 
+    // An unauthenticated visitor is sent to the login page BEFORE any profile
+    // wait, so a finished sign-out never leaves the spinner on the screen.
     if (!user?.email) {
         return <Navigate to="/login" state={{ from: location }} replace />;
+    }
+
+    // The account is authenticated, but its role is unknown until the
+    // database-backed profile has been loaded.
+    if (!profileLoaded) {
+        return (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
+                <CircularProgress color="primary" />
+            </Box>
+        );
+    }
+
+    /**
+     * The account is authenticated, but its profile could not be loaded, so
+     * the role is unknown. The area is refused (an unknown role must never
+     * grant access) and the lookup can be retried.
+     */
+    if (profileError) {
+        return (
+            <Box sx={{ maxWidth: 560, mx: 'auto', mt: { xs: 4, md: 8 }, px: 2 }}>
+                <Alert
+                    severity="warning"
+                    sx={{ borderRadius: 3 }}
+                    action={
+                        <Button color="inherit" size="small" onClick={retryProfile} disabled={profileLoading}>
+                            Retry
+                        </Button>
+                    }
+                >
+                    <AlertTitle sx={{ fontWeight: 700 }}>Your account could not be verified</AlertTitle>
+                    {profileError}
+                </Alert>
+            </Box>
+        );
     }
 
     if (role !== DOCTOR_ROLE) {

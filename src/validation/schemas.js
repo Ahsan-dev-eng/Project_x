@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-const emailSchema = z
+/**
+ * The shared email rule.
+ *
+ * It is exported so every authentication form (sign in, register and forgot
+ * password) validates an address in exactly the same way.
+ */
+export const emailSchema = z
     .string()
     .min(1, 'Email is required')
     .email('Please enter a valid email address');
@@ -329,6 +335,135 @@ export const doctorApplicationSchema = z.object({
     credentials: doctorCredentialsSchema,
 });
 
+/* -------------------------------------------------------------------------
+ * Doctor availability (Phase 5.1 - backend Phase 5)
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The seven weekday names the weekly working-hours configuration uses.
+ *
+ * The vocabulary is EXACTLY the backend's `WEEKDAY_NAMES`
+ * (backend/models/index.js and backend/services/appointmentTimezone.js), so a
+ * weekday can never be sent that the backend would refuse. The order below is
+ * the Monday-first order the schedule is SHOWN in - the backend groups the
+ * entries by weekday itself and never depends on their order.
+ */
+export const DOCTOR_AVAILABILITY_WEEKDAYS = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+];
+
+/** The slot lengths the backend accepts (SUPPORTED_SLOT_DURATIONS). */
+export const DOCTOR_AVAILABILITY_SLOT_DURATIONS = [15, 30, 45, 60, 90, 120];
+
+/** The maximum number of appointments per day (MAX_DAILY_CAPACITY). */
+export const DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY = 20;
+
+/** The fallback values the backend uses for a profile that has none. */
+export const DOCTOR_AVAILABILITY_DEFAULT_TIME_ZONE = 'UTC';
+export const DOCTOR_AVAILABILITY_DEFAULT_SLOT_DURATION = 60;
+export const DOCTOR_AVAILABILITY_DEFAULT_DAILY_CAPACITY = 20;
+
+/**
+ * True when the value is a canonical IANA time zone identifier.
+ *
+ * The check is the SAME one the backend performs (backend/models/index.js,
+ * `isValidTimeZone`): building an `Intl.DateTimeFormat` with the zone throws a
+ * RangeError for an identifier the runtime does not know.
+ *
+ * @param {*} value the candidate identifier
+ * @returns {boolean} true when the runtime accepts the zone
+ */
+export const isValidIanaTimeZone = (value) => {
+    if (typeof value !== 'string' || !value.trim()) return false;
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: value.trim() });
+        return true;
+    } catch (error) {
+        return false;
+    }
+};
+
+const doctorAvailabilityIntervalSchema = z.object({
+    day: z.enum(DOCTOR_AVAILABILITY_WEEKDAYS),
+    start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Start time must be in HH:mm format'),
+    end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'End time must be in HH:mm format'),
+});
+
+/**
+ * The doctor availability configuration, mirroring the backend validation.
+ *
+ * The rules are the ones the backend enforces:
+ *   - the time zone must be a valid IANA identifier,
+ *   - every working-hour interval needs a known weekday and two "HH:mm" clock
+ *     times,
+ *   - an interval must end AFTER it starts,
+ *   - two intervals of the same day must not overlap,
+ *   - the slot duration must be one the backend supports,
+ *   - the daily capacity must be a whole number between 1 and 20.
+ */
+export const doctorAvailabilitySchema = z
+    .object({
+        timeZone: z
+            .string()
+            .trim()
+            .min(1, 'Time zone is required')
+            .refine(isValidIanaTimeZone, 'Select a valid IANA time zone'),
+        slotDurationMinutes: z
+            .number({ message: 'The slot length must be a whole number of minutes' })
+            .int('The slot length must be a whole number of minutes')
+            .refine(
+                (value) => DOCTOR_AVAILABILITY_SLOT_DURATIONS.includes(value),
+                `The slot length must be one of: ${DOCTOR_AVAILABILITY_SLOT_DURATIONS.join(', ')} minutes`
+            ),
+        dailyCapacity: z
+            .coerce.number({ message: 'The daily capacity must be a whole number between 1 and 20' })
+            .int('The daily capacity must be a whole number between 1 and 20')
+            .min(1, 'The daily capacity must be at least 1')
+            .max(
+                DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY,
+                `The daily capacity must be at most ${DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY}`
+            ),
+        weeklyWorkingHours: z.array(doctorAvailabilityIntervalSchema),
+    })
+    .superRefine((configuration, ctx) => {
+        configuration.weeklyWorkingHours.forEach((interval, index) => {
+            if (interval.start >= interval.end) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['weeklyWorkingHours', index, 'end'],
+                    message: 'The end time must be after the start time.',
+                });
+            }
+        });
+
+        // Two intervals of the same day must not overlap. Touching intervals
+        // (12:00 is both the end of one and the start of the next) are allowed,
+        // exactly like the backend.
+        const byDay = new Map();
+        configuration.weeklyWorkingHours.forEach((interval, index) => {
+            if (!byDay.has(interval.day)) byDay.set(interval.day, []);
+            byDay.get(interval.day).push({ ...interval, index });
+        });
+        byDay.forEach((intervals) => {
+            const sorted = [...intervals].sort((a, b) => (a.start < b.start ? -1 : 1));
+            for (let i = 1; i < sorted.length; i += 1) {
+                if (sorted[i - 1].end > sorted[i].start) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['weeklyWorkingHours', sorted[i].index, 'start'],
+                        message: 'The working hours of the same day must not overlap.',
+                    });
+                }
+            }
+        });
+    });
+
 const schemas = {
     registerSchema,
     reviewSchema,
@@ -341,6 +476,7 @@ const schemas = {
     documentUploadSchema,
     accessGrantSchema,
     doctorApplicationSchema,
+    doctorAvailabilitySchema,
 };
 
 export default schemas;

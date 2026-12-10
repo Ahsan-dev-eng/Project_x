@@ -1,5 +1,5 @@
 import React from 'react';
-import { Container, TextField, Typography, Button, CircularProgress, Alert, Box, IconButton, InputAdornment } from '@mui/material';
+import { Container, TextField, Typography, Button, CircularProgress, Alert, Box, IconButton, InputAdornment, Link } from '@mui/material';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import useAuth from '../../../../Hooks/useAuth';
+import { AUTH_ERROR_CODE } from '../../../../services/api';
 
 const loginSchema = z.object({
     email: z.string().min(1, 'Email is required').email('Please enter a valid email address'),
@@ -14,7 +15,19 @@ const loginSchema = z.object({
 });
 
 const Login = () => {
-    const { user, isLoading, authError, loginUser } = useAuth();
+    const {
+        user,
+        token,
+        isLoading,
+        authError,
+        authErrorCode,
+        verificationMessage,
+        resendVerificationEmail,
+        loginUser,
+        profileError,
+        profileLoading,
+        retryProfile,
+    } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
     const [showPassword, setShowPassword] = React.useState(false);
@@ -103,6 +116,19 @@ const Login = () => {
                         ),
                     }}
                 />
+                {/*
+                    Password recovery. It is a plain link to the public
+                    `/forgot-password` page, so the sign-in flow itself is
+                    never disturbed.
+                */}
+                <Link
+                    component={NavLink}
+                    to="/forgot-password"
+                    underline="hover"
+                    sx={{ alignSelf: 'flex-end', mt: -1, fontWeight: 600 }}
+                >
+                    Forgot your password?
+                </Link>
                 <Button
                     type="submit"
                     variant="contained"
@@ -124,8 +150,53 @@ const Login = () => {
             </Box>
 
             {isLoading && <CircularProgress sx={{ mt: 2 }} />}
-            {user?.email && <Alert severity="success" sx={{ mt: 2, width: '100%', maxWidth: '440px' }}>Login successful!</Alert>}
+            {/*
+                The success notice is only correct once the BACKEND session
+                exists. Showing it for a Firebase-only sign-in would hide a
+                failed login behind a success message.
+            */}
+            {user?.email && token && !authError && (
+                <Alert severity="success" sx={{ mt: 2, width: '100%', maxWidth: '440px' }}>
+                    Login successful!
+                </Alert>
+            )}
             {authError && <Alert severity="error" sx={{ mt: 2, width: '100%', maxWidth: '440px' }}>{authError}</Alert>}
+            {/*
+                The backend refuses an unverified Firebase email address when
+                it would claim an EXISTING account. The only remedy is to
+                verify the email address, so the user is offered a fresh
+                verification message. This never creates a second account.
+            */}
+            {authErrorCode === AUTH_ERROR_CODE.ACCOUNT_EMAIL_UNVERIFIED && (
+                <Box
+                    sx={{
+                        mt: 2,
+                        width: '100%',
+                        maxWidth: '440px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 1,
+                    }}
+                >
+                    <Button variant="outlined" onClick={resendVerificationEmail}>
+                        Resend verification email
+                    </Button>
+                    {verificationMessage && <Alert severity="info">{verificationMessage}</Alert>}
+                </Box>
+            )}
+            {profileError && (
+                <Alert
+                    severity="warning"
+                    sx={{ mt: 2, width: '100%', maxWidth: '440px' }}
+                    action={
+                        <Button color="inherit" size="small" onClick={retryProfile} disabled={profileLoading}>
+                            Retry
+                        </Button>
+                    }
+                >
+                    {profileError}
+                </Alert>
+            )}
         </Container>
     );
 };
