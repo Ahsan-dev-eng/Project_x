@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Container, GridLegacy as Grid, Typography, Box, CircularProgress, Alert } from '@mui/material';
+import { GridLegacy as Grid, Box, CircularProgress, Alert } from '@mui/material';
 import api from '../../../services/api';
 import endpoints from '../../../services/endpoints';
 import MedicineInfo from '../../Shared/MedicineInfo/MedicineInfo';
+import HomepageSection from '../HomepageSection';
 
 const Medicines = () => {
     const [medicineInfo, setMedicineInfo] = useState([]);
@@ -10,65 +11,61 @@ const Medicines = () => {
     const [error, setError] = useState('');
 
     useEffect(() => {
+        let active = true;
+
         const fetchTopRatedMedicines = async () => {
             try {
                 const response = await api.get(endpoints.medicines, {
-                    params: { top_rated: true, limit: 100 }
+                    params: { top_rated: true, limit: 100 },
                 });
-                console.log('API Response:', response.data);
+                if (!active) return;
                 const medicines = Array.isArray(response.data.medicines) ? response.data.medicines : [];
                 setMedicineInfo(medicines);
-                setLoading(false);
+                setError('');
             } catch (err) {
+                if (!active) return;
                 console.error('Error fetching top-rated medicines:', err);
-                setError(err.response?.data?.error || 'Failed to load top-rated medicines. Please try again later.');
+                setError(err.userMessage || err.response?.data?.error || 'Failed to load top-rated medicines. Please try again later.');
                 setMedicineInfo([]);
-                setLoading(false);
+            } finally {
+                if (active) setLoading(false);
             }
         };
 
         fetchTopRatedMedicines();
+        return () => {
+            active = false;
+        };
     }, []);
 
     return (
-        <Box sx={{ backgroundColor: '#ffffffff', py: 6 }}>
-            <Container ml={12} maxWidth="lg">
-                <Typography
-                    variant="h4"
-                    align="center"
-                    sx={{
-                        fontWeight: 'bold',
-                        mb: 4, 
-                        color: 'primary.main',
-                        textTransform: 'uppercase',
-                        letterSpacing: 1.2 
-                    }}
-                >
-                    Top-Rated Medicines
-                </Typography>
-                {loading ? (
-                    <Box sx={{ display: 'flex', justifyContent: 'center', my: 4 }}>
-                        <CircularProgress color="primary" />
-                    </Box>
-                ) : error ? (
-                    <Alert severity="error" sx={{ my: 2, mx: 'auto', maxWidth: '600px' }}>
-                        {error}
-                    </Alert>
-                ) : !Array.isArray(medicineInfo) || medicineInfo.length === 0 ? (
-                    <Alert severity="info" sx={{ my: 2, mx: 'auto', maxWidth: '600px' }}>
-                        No top-rated medicines available at the moment.
-                    </Alert>
-                ) : (
-                    <Grid container spacing={3}>
-                        {medicineInfo.map((medicine) => (
-                                <Grid item xs={12} sm={6} md={4} key={medicine._id}>
-                                    <MedicineInfo medicineInfo={medicine} />
-                                </Grid>
-                            ))}
-                    </Grid>
-                )}
-            </Container>
-        </Box>
+        <HomepageSection
+            id="featured-medicines"
+            eyebrow="From the catalogue"
+            title="Featured medicines"
+            description="Top-rated medicines currently returned by the MediMart catalogue."
+            actionLabel="View all medicines"
+            actionTo="/explore"
+            tone="paper"
+        >
+            {loading ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }} aria-label="Loading featured medicines">
+                    <CircularProgress color="primary" />
+                </Box>
+            ) : error ? (
+                <Alert severity="error">{error}</Alert>
+            ) : medicineInfo.length === 0 ? (
+                <Alert severity="info">No top-rated medicines available at the moment.</Alert>
+            ) : (
+                <Grid container spacing={3}>
+                    {medicineInfo.slice(0, 8).map((medicine) => (
+                        <Grid item xs={12} sm={6} md={4} lg={3} key={medicine._id}>
+                            <MedicineInfo medicineInfo={medicine} />
+                        </Grid>
+                    ))}
+                </Grid>
+            )}
+        </HomepageSection>
     );
 };
 

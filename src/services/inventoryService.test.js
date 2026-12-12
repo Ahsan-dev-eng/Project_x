@@ -3,15 +3,20 @@ import endpoints from './endpoints';
 import inventoryService, {
     INVENTORY_PAGE_SIZE,
     UNKNOWN_STOCK_LABEL,
+    clearPendingStockOperation,
     formatStockQuantity,
+    getInventoryAuditHistory,
     getInventorySnapshot,
     getMedicineInventory,
+    resolveStockOperationIdempotencyKey,
+    updateMedicineStock,
 } from './inventoryService';
 
 jest.mock('./api', () => ({
     __esModule: true,
     default: {
         get: jest.fn(),
+        patch: jest.fn(),
     },
     getApiErrorMessage: (error, fallback = 'Something went wrong. Please try again.') =>
         error?.userMessage || error?.response?.data?.error || error?.message || fallback,
@@ -34,6 +39,8 @@ const inventoryResponse = (overrides = {}) => ({
 
 beforeEach(() => {
     jest.clearAllMocks();
+    window.sessionStorage.clear();
+    clearPendingStockOperation('admin-1');
 });
 
 describe('getMedicineInventory', () => {
@@ -142,10 +149,118 @@ describe('inventory quantity helpers', () => {
     });
 });
 
+describe('manual stock operations', () => {
+    test('sends only the accepted body and the required Idempotency-Key header', async () => {
+        api.patch.mockResolvedValue({
+            data: {
+                medicineId: 'medicine-1',
+                operation: 'adjust',
+                previousOnHand: 8,
+                previousReserved: 3,
+                newOnHand: 6,
+                newReserved: 3,
+            },
+        });
+
+        const result = await updateMedicineStock({
+            medicineId: 'medicine-1',
+            operation: 'adjust',
+            delta: -2,
+            reason: 'Damaged units',
+            idempotencyKey: 'medimart-inventory-test-key',
+            reservedStock: 999,
+        });
+
+        expect(api.patch).toHaveBeenCalledWith(
+            '/medicine_info/medicine-1/stock',
+            { operation: 'adjust', delta: -2, reason: 'Damaged units' },
+            { headers: { 'Idempotency-Key': 'medimart-inventory-test-key' } }
+        );
+        expect(result.newOnHand).toBe(6);
+        expect(result.newReserved).toBe(3);
+    });
+
+    test('reuses the same key when the same operation is retried', () => {
+        const operation = {
+            actorId: 'admin-1',
+            medicineId: 'medicine-1',
+            operation: 'adjust',
+            delta: -2,
+            reason: 'Damaged units',
+        };
+
+        const firstKey = resolveStockOperationIdempotencyKey(operation);
+        const retryKey = resolveStockOperationIdempotencyKey(operation);
+
+        expect(retryKey).toBe(firstKey);
+    });
+
+    test('requires a different operation to be explicitly abandoned first', () => {
+        const operation = {
+            actorId: 'admin-1',
+            medicineId: 'medicine-1',
+            operation: 'adjust',
+            delta: -2,
+            reason: 'Damaged units',
+        };
+        const firstKey = resolveStockOperationIdempotencyKey(operation);
+
+        expect(() => resolveStockOperationIdempotencyKey({
+            ...operation,
+            delta: -1,
+        })).toThrow(/pending/i);
+
+        clearPendingStockOperation('admin-1');
+        const newKey = resolveStockOperationIdempotencyKey({
+            ...operation,
+            delta: -1,
+        });
+        expect(newKey).not.toBe(firstKey);
+    });
+});
+
+describe('inventory audit history', () => {
+    test('uses the backend pagination and optional medicine filter contract', async () => {
+        api.get.mockResolvedValue({
+            data: {
+                auditLogs: [{
+                    _id: 'audit-1',
+                    medicineId: 'medicine-1',
+                    action: 'adjust',
+                    reason: 'Damaged units',
+                    previousOnHand: 8,
+                    previousReserved: 3,
+                    newOnHand: 6,
+                    newReserved: 3,
+                    quantityDelta: -2,
+                    actorId: 'admin-1',
+                    actorRole: 'Admin',
+                    occurredAt: '2026-11-12T10:00:00.000Z',
+                }],
+                total: 1,
+                page: 2,
+                pages: 3,
+            },
+        });
+
+        const result = await getInventoryAuditHistory({
+            medicineId: 'medicine-1',
+            page: 2,
+            limit: 20,
+        });
+
+        expect(api.get).toHaveBeenCalledWith('/admin/inventory/audit-history', {
+            params: { page: 2, limit: 20, medicineId: 'medicine-1' },
+        });
+        expect(result.auditLogs[0].quantityDelta).toBe(-2);
+        expect(result.auditLogs[0].actorRole).toBe('Admin');
+    });
+});
+
 describe('inventory service surface', () => {
-    test('exposes no stock mutation or audit-history operation', () => {
-        expect(inventoryService).not.toHaveProperty('updateStock');
-        expect(inventoryService).not.toHaveProperty('adjustStock');
-        expect(inventoryService).not.toHaveProperty('getInventoryAuditHistory');
+    test('exposes the Admin stock and audit-history operations', () => {
+        expect(typeof inventoryService.updateMedicineStock).toBe('function');
+        expect(typeof inventoryService.getInventoryAuditHistory).toBe('function');
+        expect(typeof inventoryService.resolveStockOperationIdempotencyKey).toBe('function');
     });
 });

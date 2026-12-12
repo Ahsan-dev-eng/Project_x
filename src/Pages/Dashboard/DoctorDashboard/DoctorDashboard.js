@@ -1,13 +1,11 @@
 import React from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
-import DashboardIcon from '@mui/icons-material/Dashboard';
-import BadgeIcon from '@mui/icons-material/Badge';
-import EventNoteIcon from '@mui/icons-material/EventNote';
-import EventAvailableIcon from '@mui/icons-material/EventAvailable';
-import PeopleIcon from '@mui/icons-material/People';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LogoutIcon from '@mui/icons-material/Logout';
 import DashboardLayout from '../../../components/layout/DashboardLayout';
+import {
+    doctorNavigationItems,
+    isNavigationItemActive,
+} from '../../../components/layout/dashboardNavigation';
 import Footer from '../../Shared/Footer/Footer';
 import useAuth from '../../../Hooks/useAuth';
 import swal from '../../../services/notification';
@@ -74,18 +72,12 @@ const DoctorDashboard = () => {
     };
 
     const menuItems = [
-        { text: 'Dashboard', path: '', icon: <DashboardIcon /> },
-        { text: 'My Profile', path: 'profile', icon: <BadgeIcon /> },
-        { text: 'Availability', path: 'availability', icon: <EventAvailableIcon /> },
-        { text: 'My Appointments', path: 'appointments', icon: <EventNoteIcon /> },
-        { text: 'My Patients', path: 'patients', icon: <PeopleIcon /> },
-        {
-            text: 'Go Back',
-            path: null,
-            icon: <ArrowBackIcon />,
-            action: () => navigate('/', { replace: true }),
-        },
-        { text: 'Log Out', path: null, icon: <LogoutIcon />, action: handleLogout },
+        ...doctorNavigationItems.map((item) => ({
+            ...item,
+            icon: React.createElement(item.icon),
+            active: isNavigationItemActive(location.pathname, item),
+        })),
+        { text: 'Logout', path: null, icon: <LogoutIcon />, action: handleLogout },
     ];
 
     const handleNavigate = (item) => {
@@ -94,20 +86,13 @@ const DoctorDashboard = () => {
             return;
         }
         if (item.path !== null) {
-            navigate(`${DOCTOR_DASHBOARD_PATH}${item.path === '' ? '' : `/${item.path}`}`);
+            navigate(item.path);
         }
     };
-
-    /**
-     * The path relative to the dashboard root, so the sidebar can mark the
-     * active entry exactly the way the User and Admin dashboards do.
-     */
-    const activePath = location.pathname.replace(/^\/doctor\/dashboard\/?/, '');
 
     return (
         <DashboardLayout
             menuItems={menuItems}
-            activePath={activePath}
             onNavigate={handleNavigate}
             title="Doctor Dashboard"
         >

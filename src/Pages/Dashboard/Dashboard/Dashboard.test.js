@@ -5,15 +5,17 @@ import Dashboard from './Dashboard';
 import swal from '../../../services/notification';
 
 const mockLogout = jest.fn();
+const mockAuthState = {
+    user: { email: 'jane@example.com' },
+    admin: false,
+    role: 'User',
+    isLoading: false,
+    logout: (...args) => mockLogout(...args),
+};
 
 jest.mock('../../../Hooks/useAuth', () => ({
     __esModule: true,
-    default: () => ({
-        user: { email: 'jane@example.com' },
-        admin: false,
-        isLoading: false,
-        logout: (...args) => mockLogout(...args),
-    }),
+    default: () => mockAuthState,
 }));
 
 jest.mock('../../../services/notification', () => ({
@@ -103,8 +105,63 @@ const renderDashboard = (initialPath = '/dashboard') =>
 const currentPath = () => screen.getByTestId('location').textContent;
 
 beforeEach(() => {
+    mockAuthState.admin = false;
+    mockAuthState.role = 'User';
     mockLogout.mockClear();
     swal.fire.mockClear();
+});
+
+describe('Dashboard navigation', () => {
+    test('shows the approved patient destinations without admin entries', () => {
+        renderDashboard();
+
+        [
+            'Overview',
+            'Medicines',
+            'Cart',
+            'My Orders',
+            'My Appointments',
+            'Health Records',
+        ].forEach((label) => {
+            expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('button', { name: 'Manage Orders' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Make Admin' })).not.toBeInTheDocument();
+    });
+
+    test('shows doctor destinations without patient shopping entries for a doctor account', () => {
+        mockAuthState.role = 'Doctor';
+        renderDashboard();
+
+        [
+            'Doctor Overview',
+            'My Appointments',
+            'My Patients',
+            'Availability',
+        ].forEach((label) => {
+            expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('button', { name: 'Medicines' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cart' })).not.toBeInTheDocument();
+    });
+
+    test('shows the approved admin destinations without patient shopping entries', () => {
+        mockAuthState.admin = true;
+        mockAuthState.role = 'Admin';
+        renderDashboard('/dashboard/manageorders');
+
+        [
+            'Admin Overview',
+            'Manage Orders',
+            'Manage Products',
+            'Add Products',
+            'Inventory',
+        ].forEach((label) => {
+            expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+        });
+        expect(screen.queryByRole('button', { name: 'Medicines' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cart' })).not.toBeInTheDocument();
+    });
 });
 
 describe('Dashboard logout', () => {
@@ -113,7 +170,7 @@ describe('Dashboard logout', () => {
 
         renderDashboard();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Log Out' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
 
         await waitFor(() => expect(currentPath()).toBe('/login'));
         expect(mockLogout).toHaveBeenCalledTimes(1);
@@ -128,7 +185,7 @@ describe('Dashboard logout', () => {
 
         renderDashboard();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Log Out' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
 
         await waitFor(() => expect(swal.fire).toHaveBeenCalled());
 

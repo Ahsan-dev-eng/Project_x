@@ -70,10 +70,11 @@ const Chatbot = () => {
         aria-label="chat"
         sx={{
           position: 'fixed',
-          bottom: 16,
-          right: 16,
-          bgcolor: '#1976d2',
-          '&:hover': { bgcolor: '#1565c0' },
+          bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', md: 24 },
+          right: { xs: 16, md: 24 },
+          zIndex: (theme) => theme.zIndex.appBar + 1,
+          bgcolor: 'primary.main',
+          '&:hover': { bgcolor: 'primary.dark' },
         }}
         onClick={handleClickOpen}
       >
@@ -94,10 +95,10 @@ const Chatbot = () => {
           },
         }}
       >
-        <DialogTitle sx={{ bgcolor: '#1976d2', color: 'white', textAlign: 'center' }}>
+        <DialogTitle sx={{ bgcolor: 'primary.dark', color: 'common.white', textAlign: 'center' }}>
           MediBot - Healthcare Assistant
         </DialogTitle>
-        <DialogContent dividers sx={{ height: 400, overflowY: 'auto', bgcolor: '#f5f5f5' }}>
+        <DialogContent dividers sx={{ height: { xs: 360, sm: 400 }, maxHeight: '60vh', overflowY: 'auto', bgcolor: 'background.default' }}>
           <List>
             {messages.map((msg, index) => (
               <ListItem
@@ -112,9 +113,10 @@ const Chatbot = () => {
                     maxWidth: '70%',
                     p: 1.5,
                     borderRadius: 2,
-                    bgcolor: msg.sender === 'user' ? '#1976d2' : '#ffffff',
-                    color: msg.sender === 'user' ? 'white' : 'text.primary',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                    bgcolor: msg.sender === 'user' ? 'primary.main' : 'background.paper',
+                    color: msg.sender === 'user' ? 'common.white' : 'text.primary',
+                    border: '1px solid',
+                    borderColor: msg.sender === 'user' ? 'primary.main' : 'divider',
                   }}
                 >
                   <ListItemText primary={msg.text} />
@@ -133,7 +135,7 @@ const Chatbot = () => {
             </Alert>
           )}
         </DialogContent>
-        <DialogActions sx={{ p: 2, bgcolor: '#f5f5f5' }}>
+        <DialogActions sx={{ p: 2, bgcolor: 'background.default' }}>
           <TextField
             autoFocus
             margin="dense"

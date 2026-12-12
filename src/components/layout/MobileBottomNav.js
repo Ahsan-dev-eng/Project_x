@@ -53,6 +53,16 @@ const MobileBottomNav = () => {
         .filter((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
         .sort((a, b) => b.length - a.length)[0];
 
+    // Authenticated dashboard areas provide their own role-specific drawer.
+    // Keeping this public bottom bar out of those areas prevents a doctor or
+    // administrator from seeing unrelated patient shopping shortcuts.
+    const isDashboardArea = location.pathname === '/dashboard'
+        || location.pathname.startsWith('/dashboard/')
+        || location.pathname === '/doctor/dashboard'
+        || location.pathname.startsWith('/doctor/dashboard/');
+
+    if (isDashboardArea) return null;
+
     return (
         <Paper
             component="nav"

@@ -10,6 +10,7 @@ import ShoppingCart from '@mui/icons-material/ShoppingCart';
 import MedicalServices from '@mui/icons-material/MedicalServices';
 import Dashboard from '@mui/icons-material/Dashboard';
 import LocalHospital from '@mui/icons-material/LocalHospital';
+import LocalPharmacy from '@mui/icons-material/LocalPharmacy';
 import { NavLink, useNavigate } from 'react-router-dom';
 import NavDrawer from '../../../components/layout/NavDrawer';
 import useAuth from '../../../Hooks/useAuth';
@@ -92,26 +93,42 @@ const Navigations = () => {
         <Box sx={{ flexGrow: 1 }}>
             <AppBar position="sticky">
                 <Container maxWidth="xl">
-                    <Toolbar sx={{ py: { xs: 1.5, sm: 2 }, gap: 2 }}>
-                        <Typography
-                            variant="h5"
+                    <Toolbar sx={{ minHeight: { xs: 64, md: 72 }, py: 1, gap: 2 }}>
+                        <Stack
                             component={NavLink}
                             to="/home"
-                            sx={{
-                                fontWeight: 800,
-                                color: 'primary.main',
-                                textDecoration: 'none',
-                                mr: 'auto',
-                            }}
+                            direction="row"
+                            spacing={1}
+                            alignItems="center"
+                            aria-label="MediMart home"
+                            sx={{ color: 'primary.main', textDecoration: 'none', mr: { xs: 'auto', md: 1 } }}
                         >
-                            MediMart
-                        </Typography>
+                            <Box
+                                aria-hidden="true"
+                                sx={{
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 2,
+                                    color: 'primary.dark',
+                                    bgcolor: 'secondary.light',
+                                }}
+                            >
+                                <LocalPharmacy />
+                            </Box>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: 'primary.dark' }}>
+                                MediMart
+                            </Typography>
+                        </Stack>
 
                         {/* Search: full on desktop, hidden on mobile */}
                         <Box
                             component="form"
+                            role="search"
+                            aria-label="Navigation medicine search"
                             onSubmit={handleSearch}
-                            sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1.5 }}
+                            sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, flexGrow: 1, maxWidth: 520, mx: 2 }}
                         >
                             <TextField
                                 variant="outlined"
@@ -119,16 +136,49 @@ const Navigations = () => {
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 size="small"
+                                fullWidth
                                 inputProps={{ 'aria-label': 'Search medicines' }}
-                                sx={{ width: 260 }}
                             />
-                            <Button type="submit" variant="contained" size="large">
+                            <Button type="submit" variant="contained" sx={{ minHeight: 40, px: 2.5 }}>
                                 Search
                             </Button>
                         </Box>
 
-                        {/* Desktop links */}
-                        <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' } }}>
+                        {/* Account actions stay in the compact header row. */}
+                        <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0 }}>
+                            {user?.email ? (
+                                <Button onClick={handleLogout} sx={{ color: 'text.primary', fontWeight: 600 }}>
+                                    Log out
+                                </Button>
+                            ) : (
+                                <>
+                                    <Button component={NavLink} to="/login" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                                        Log in
+                                    </Button>
+                                    <Button component={NavLink} to="/register" variant="contained">
+                                        Create account
+                                    </Button>
+                                </>
+                            )}
+                        </Stack>
+
+                        {/* Mobile menu trigger */}
+                        <IconButton
+                            color="inherit"
+                            aria-label="open navigation menu"
+                            edge="end"
+                            onClick={toggleDrawer}
+                            sx={{ display: { xs: 'inline-flex', md: 'none' }, color: 'primary.main' }}
+                        >
+                            <MenuIcon />
+                        </IconButton>
+                    </Toolbar>
+                    <Box
+                        component="nav"
+                        aria-label="Public navigation"
+                        sx={{ display: { xs: 'none', md: 'block' }, borderTop: '1px solid', borderColor: 'divider', py: 0.5 }}
+                    >
+                        <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" justifyContent="center">
                             {items.map((item) => {
                                 const Icon = item.icon;
                                 return (
@@ -146,12 +196,13 @@ const Navigations = () => {
                                             )
                                         }
                                         sx={{
-                                            color: 'text.primary',
+                                            color: 'text.secondary',
                                             fontWeight: 600,
                                             minHeight: 44,
+                                            px: 1.75,
                                             '&.active': {
-                                                color: 'primary.main',
-                                                bgcolor: 'rgba(15, 118, 110, 0.08)',
+                                                color: 'primary.dark',
+                                                bgcolor: 'rgba(20, 184, 166, 0.12)',
                                             },
                                         }}
                                     >
@@ -159,32 +210,8 @@ const Navigations = () => {
                                     </Button>
                                 );
                             })}
-                            {user?.email ? (
-                                <Button onClick={handleLogout} sx={{ color: 'text.primary', fontWeight: 600, minHeight: 44 }}>
-                                    Log out
-                                </Button>
-                            ) : (
-                                <Button
-                                    component={NavLink}
-                                    to="/login"
-                                    sx={{ color: 'text.primary', fontWeight: 600, minHeight: 44 }}
-                                >
-                                    Log in
-                                </Button>
-                            )}
                         </Stack>
-
-                        {/* Mobile menu trigger */}
-                        <IconButton
-                            color="inherit"
-                            aria-label="open navigation menu"
-                            edge="end"
-                            onClick={toggleDrawer}
-                            sx={{ display: { xs: 'inline-flex', md: 'none' }, color: 'primary.main' }}
-                        >
-                            <MenuIcon />
-                        </IconButton>
-                    </Toolbar>
+                    </Box>
                 </Container>
             </AppBar>
 
@@ -195,7 +222,7 @@ const Navigations = () => {
                 ModalProps={{ keepMounted: true }}
                 sx={{
                     display: { xs: 'block', md: 'none' },
-                    '& .MuiDrawer-paper': { width: 300 },
+                    '& .MuiDrawer-paper': { width: { xs: '85vw', sm: 320 }, maxWidth: 320 },
                 }}
             >
                 <NavDrawer

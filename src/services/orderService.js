@@ -82,6 +82,65 @@ export const ORDER_FULFILLMENT_STATUSES = [
     'cancelled',
 ];
 
+/**
+ * The backend fulfillment state machine.
+ *
+ * These are the only transitions the Admin UI offers. The backend applies the
+ * same map and also rejects a paid cancellation and any fulfillment of an
+ * order whose refund is pending.
+ */
+export const ORDER_FULFILLMENT_TRANSITIONS = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['shipped', 'cancelled'],
+    shipped: ['delivered'],
+    delivered: [],
+    cancelled: [],
+};
+
+/**
+ * Returns the fulfillment actions that are valid for the CURRENT order.
+ *
+ * A paid order cannot be cancelled until a refund is implemented, and an
+ * order whose refund is pending cannot be fulfilled at all.
+ */
+export const getOrderFulfillmentActions = (order = {}) => {
+    if (!isCanonicalOrder(order)) return [];
+    if (order.paymentStatus === 'refund_pending') return [];
+
+    const current = order.fulfillmentStatus || 'pending';
+    const allowed = ORDER_FULFILLMENT_TRANSITIONS[current] || [];
+    if (order.paymentStatus === 'paid') {
+        return allowed.filter((status) => status !== 'cancelled');
+    }
+    return allowed;
+};
+
+/**
+ * True only for a COD order whose payment can still be recorded.
+ *
+ * The backend refuses a cancelled COD order and every order whose payment is
+ * no longer pending.
+ */
+export const canMarkCodOrderPaid = (order = {}) =>
+    isCanonicalOrder(order)
+    && order.paymentMethod === 'cod'
+    && order.paymentStatus === 'pending'
+    && order.fulfillmentStatus !== 'cancelled';
+
+/**
+ * True when the owner/admin cancellation endpoint can cancel the order.
+ *
+ * A canonical order is soft-cancelled and its reservation is released by the
+ * backend. A legacy order is removed only while it is still Pending.
+ */
+export const canCancelOrder = (order = {}) => {
+    if (!isCanonicalOrder(order)) {
+        return !['Paid', 'Shipped'].includes(order.status);
+    }
+    return order.paymentStatus !== 'paid'
+        && !['shipped', 'delivered', 'cancelled'].includes(order.fulfillmentStatus);
+};
+
 /** The label of every payment state. */
 export const ORDER_PAYMENT_LABELS = {
     pending: 'Payment pending',
@@ -164,6 +223,10 @@ export const ORDER_ERROR_CODES = {
     ALREADY_FULFILLED: 'order/already-fulfilled',
     /** The fulfillment transition is not allowed. */
     INVALID_FULFILLMENT_TRANSITION: 'order/invalid-fulfillment-transition',
+    /** A refund is in progress, so fulfillment is blocked. */
+    REFUND_PENDING: 'order/refund-pending',
+    /** A legacy order cannot use the canonical cancellation workflow. */
+    LEGACY_NOT_CANCELLABLE: 'order/legacy-not-cancellable',
     /** A payment status may not be written through the fulfillment update. */
     PAYMENT_NOT_FULFILLMENT: 'order/payment-not-fulfillment',
     /** The stock of a medicine has never been verified. */
@@ -232,6 +295,10 @@ const ORDER_ERROR_MESSAGES = {
         'This order has already been dispatched and can no longer be cancelled.',
     [ORDER_ERROR_CODES.INVALID_FULFILLMENT_TRANSITION]:
         'The fulfillment state of this order changed. Please reload the order and try again.',
+    [ORDER_ERROR_CODES.REFUND_PENDING]:
+        'This order is being refunded and cannot be fulfilled until the refund settles.',
+    [ORDER_ERROR_CODES.LEGACY_NOT_CANCELLABLE]:
+        'This legacy order cannot be cancelled through the medicine order workflow.',
     [ORDER_ERROR_CODES.PAYMENT_NOT_FULFILLMENT]:
         'A payment is recorded by the payment action, not by the fulfillment update.',
     [ORDER_ERROR_CODES.STOCK_UNKNOWN]:
@@ -431,27 +498,125 @@ export const fetchOrdersByEmail = async (email) => {
 };
 
 /**
+ * GET /orders (administrator)
+ *
+ * The backend supports server-side pagination. It does not currently expose
+ * payment or fulfillment filters, so the service never sends unsupported
+ * filter parameters.
+ */
+export const fetchAdminOrders = async ({ page = 1, limit = 10 } = {}) => {
+    const { data } = await api.get(endpoints.orders, { params: { page, limit } });
+    return {
+        orders: Array.isArray(data?.orders) ? data.orders.map(normaliseOrder) : [],
+        total: Number.isFinite(Number(data?.total)) ? Number(data.total) : 0,
+        page: Number.isFinite(Number(data?.page)) ? Number(data.page) : page,
+        pages: Number.isFinite(Number(data?.pages)) && Number(data.pages) > 0
+            ? Number(data.pages)
+            : 1,
+    };
+};
+
+/**
+ * GET /orders/:id (owner or administrator)
+ *
+ * This is the verified order-detail endpoint. The current backend detail
+ * payload contains the legacy customer/delivery/item fields but omits the
+ * canonical payment and fulfillment states. When the caller already has the
+ * authorized order row, those canonical fields are merged into the detail
+ * response; otherwise they remain unknown rather than being invented.
+ */
+export const fetchOrderDetails = async (orderId, canonicalOrder = null) => {
+    const { data } = await api.get(endpoints.orderById(orderId));
+    const detail = normaliseOrder(data);
+    if (!canonicalOrder) return detail;
+
+    return {
+        ...detail,
+        paymentMethod: canonicalOrder.paymentMethod || detail.paymentMethod,
+        paymentStatus: canonicalOrder.paymentStatus || detail.paymentStatus,
+        fulfillmentStatus: canonicalOrder.fulfillmentStatus || detail.fulfillmentStatus,
+        currency: canonicalOrder.currency || detail.currency,
+        orderDate: canonicalOrder.orderDate || detail.orderDate,
+        totalAmountCents: canonicalOrder.totalAmountCents ?? detail.totalAmountCents,
+        total: canonicalOrder.total || detail.total,
+    };
+};
+
+/**
+ * DELETE /orders/:id (owner or administrator)
+ *
+ * A canonical order is soft-cancelled by the backend and its stock reservation
+ * is released there. A legacy order is removed only while it is still Pending.
+ */
+export const cancelOrder = async (orderId) => {
+    const { data } = await api.delete(endpoints.orderById(orderId));
+    return {
+        message: data?.message || '',
+        orderId: data?.orderId || orderId,
+        fulfillmentStatus: data?.fulfillmentStatus || null,
+        paymentStatus: data?.paymentStatus || null,
+        stockReleased: data?.stockReleased === true,
+    };
+};
+
+/**
+ * PUT /orders/:id with the legacy `status` field.
+ *
+ * This preserves the pre-Phase-5 Admin workflow for legacy orders only. A
+ * canonical order is always updated through `updateOrderFulfillment`.
+ */
+export const updateLegacyOrderStatus = async (orderId, status) => {
+    const { data } = await api.put(endpoints.orderById(orderId), { status });
+    return {
+        orderId,
+        modifiedCount: Number.isFinite(Number(data?.modifiedCount))
+            ? Number(data.modifiedCount)
+            : 0,
+    };
+};
+
+/**
  * Reads ONE order of the authenticated customer.
  *
- * The backend's `GET /orders/:id` answers with the legacy order shape only -
- * it does not carry the canonical payment and fulfillment state - so the
- * customer's own order list is used and the order is selected by its id.
- * The backend enforces the ownership of that list, so the id in the browser
- * is never proof of ownership on its own.
+ * The verified detail endpoint (`GET /orders/:id`) provides the delivery and
+ * item details. The current backend detail payload omits the canonical
+ * payment and fulfillment fields, so the owner-authorized order list is read
+ * in parallel and those two backend-owned states are merged in. The backend
+ * enforces ownership of both requests; an id in the browser is never proof of
+ * ownership on its own.
  *
  * @param {string} email the authenticated customer's email address
  * @param {string} orderId the order id
  * @returns {Promise<object>} the normalised order
  */
 export const fetchOrderById = async (email, orderId) => {
-    const orders = await fetchOrdersByEmail(email);
-    const found = orders.find((order) => String(order._id) === String(orderId));
-    if (!found) {
+    const [detail, orders] = await Promise.all([
+        api.get(endpoints.orderById(orderId)),
+        api.get(endpoints.ordersByUser(email)),
+    ]);
+
+    const normalisedDetail = normaliseOrder(detail?.data);
+    const list = Array.isArray(orders?.data) ? orders.data.map(normaliseOrder) : [];
+    const canonical = list.find((order) => String(order._id) === String(orderId));
+
+    if (!canonical && !normalisedDetail._id) {
         const error = new Error('Order not found');
         error.response = { status: 404, data: { error: 'Order not found' } };
         throw error;
     }
-    return found;
+
+    return canonical
+        ? {
+            ...normalisedDetail,
+            paymentMethod: canonical.paymentMethod || normalisedDetail.paymentMethod,
+            paymentStatus: canonical.paymentStatus || normalisedDetail.paymentStatus,
+            fulfillmentStatus: canonical.fulfillmentStatus || normalisedDetail.fulfillmentStatus,
+            currency: canonical.currency || normalisedDetail.currency,
+            orderDate: canonical.orderDate || normalisedDetail.orderDate,
+            totalAmountCents: canonical.totalAmountCents ?? normalisedDetail.totalAmountCents,
+            total: canonical.total || normalisedDetail.total,
+        }
+        : normalisedDetail;
 };
 
 /**
@@ -737,9 +902,17 @@ const orderService = {
     normalisePlacedOrder,
     placeOrder,
     fetchOrdersByEmail,
+    fetchAdminOrders,
+    fetchOrderDetails,
+    cancelOrder,
+    updateLegacyOrderStatus,
     fetchOrderById,
     markCodOrderPaid,
     updateOrderFulfillment,
+    ORDER_FULFILLMENT_TRANSITIONS,
+    getOrderFulfillmentActions,
+    canMarkCodOrderPaid,
+    canCancelOrder,
     fetchCartAvailability,
     readOrderAttempt,
     writeOrderAttempt,

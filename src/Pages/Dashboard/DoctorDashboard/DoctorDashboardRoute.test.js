@@ -296,10 +296,10 @@ describe('doctor dashboard leaves the existing dashboards alone', () => {
 
         // The Admin sidebar is untouched by the Doctor Dashboard.
         expect(
-            await screen.findByRole('button', { name: 'Manage All Orders' }, { timeout: 180000 })
+            await screen.findByRole('button', { name: 'Manage Orders' }, { timeout: 180000 })
         ).toBeInTheDocument();
         expect(
-            screen.queryByRole('button', { name: 'My Profile' })
+            screen.queryByRole('button', { name: 'My Patients' })
         ).not.toBeInTheDocument();
     });
 });

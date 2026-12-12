@@ -13,10 +13,8 @@
  *  always shown as two separate chips.
  * ============================================================================
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { styled } from '@mui/material/styles';
-import api from '../../../../services/api';
-import endpoints from '../../../../services/endpoints';
 import {
     Table,
     TableBody,
@@ -44,36 +42,30 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import PaymentsIcon from '@mui/icons-material/Payments';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import useAuth from '../../../../Hooks/useAuth';
 import Footer from '../../../Shared/Footer/Footer';
 import swal from '../../../../services/notification';
 import { Navigate } from 'react-router-dom';
 import AvailabilityPill from '../../../../components/ui/AvailabilityPill';
 import {
+    canCancelOrder,
+    canMarkCodOrderPaid,
+    cancelOrder,
     describeOrderError,
+    fetchAdminOrders,
+    fetchOrderDetails,
+    getOrderFulfillmentActions,
     isCanonicalOrder,
     markCodOrderPaid,
     orderFulfillmentLabel,
     orderFulfillmentTone,
     orderPaymentLabel,
     orderPaymentTone,
+    updateLegacyOrderStatus,
     updateOrderFulfillment,
 } from '../../../../services/orderService';
-
-/**
- * The fulfillment states an administrator may set.
- *
- * They mirror the backend's `FULFILLMENT_TRANSITIONS` map: `pending` moves
- * to `confirmed` or `cancelled`, `confirmed` to `shipped` or `cancelled`,
- * `shipped` to `delivered`, and a delivered or cancelled order is final.
- */
-const FULFILLMENT_TRANSITIONS = {
-    pending: ['confirmed', 'cancelled'],
-    confirmed: ['shipped', 'cancelled'],
-    shipped: ['delivered'],
-    delivered: [],
-    cancelled: [],
-};
+import OrderDetailsDialog from '../../../../components/orders/OrderDetailsDialog';
 
 const StyledTableCell = styled(TableCell)(({ theme }) => ({
     [`&.${tableCellClasses.head}`]: {
@@ -110,26 +102,31 @@ const ManageOrders = () => {
     const [totalOrders, setTotalOrders] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [detailOpen, setDetailOpen] = useState(false);
+    const [detailOrder, setDetailOrder] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailError, setDetailError] = useState('');
+    const [actionInFlight, setActionInFlight] = useState('');
+    const actionInFlightRef = useRef(false);
 
     const itemsPerPage = 10;
 
     const fetchOrders = useCallback(async () => {
         setLoading(true);
         try {
-            const response = await api.get(endpoints.orders, {
-                params: { page, limit: itemsPerPage },
-            });
-            console.log('API Response:', response.data);
-            setOrdersInfo(response.data.orders || []);
-            setTotalOrders(response.data.total || 0);
-            setTotalPages(response.data.pages || 1);
+            const result = await fetchAdminOrders({ page, limit: itemsPerPage });
+            setOrdersInfo(result.orders);
+            setTotalOrders(result.total);
+            setTotalPages(result.pages);
             setError('');
+            return result;
         } catch (err) {
             console.error('Error fetching orders:', err);
-            setError(err.response?.data?.error || 'Failed to load orders. Please try again later.');
+            setError(describeOrderError(err, 'Failed to load orders. Please try again later.'));
             setOrdersInfo([]);
             setTotalPages(1);
             setTotalOrders(0);
+            return null;
         } finally {
             setLoading(false);
         }
@@ -144,122 +141,125 @@ const ManageOrders = () => {
         }
     }, [fetchOrders, admin]);
 
+    const loadOrderDetail = useCallback(async (orderId, canonicalOrder = null) => {
+        setDetailOpen(true);
+        setDetailLoading(true);
+        setDetailError('');
+        try {
+            const result = await fetchOrderDetails(orderId, canonicalOrder);
+            setDetailOrder(result);
+            return result;
+        } catch (err) {
+            setDetailError(describeOrderError(err, 'Failed to load the order details.'));
+            return null;
+        } finally {
+            setDetailLoading(false);
+        }
+    }, []);
+
     const handleDelete = useCallback(async (id, email, order) => {
-        // A canonical order is soft-cancelled by the backend: it stays in the
-        // history with the `cancelled` fulfillment state and its stock
-        // reservation is released. A legacy order is really deleted.
+        if (actionInFlightRef.current) return;
+        if (!canCancelOrder(order)) {
+            await swal.fire({
+                title: 'This order cannot be cancelled',
+                text: 'Paid, dispatched, delivered and already-cancelled orders are not eligible.',
+                icon: 'error',
+                timer: 2500,
+                showConfirmButton: false,
+                toast: true,
+            });
+            return;
+        }
+
         const canonical = isCanonicalOrder(order);
         const result = await swal.fire({
-            title: 'Are you sure?',
+            title: canonical ? 'Cancel this order?' : 'Delete this legacy order?',
             text: canonical
-                ? `This will cancel the order for ${email || 'the user'} and release the reserved stock.`
-                : `This will permanently delete the order for ${email || 'the user'}!`,
+                ? `This cancels the order for ${email || 'the user'} and releases its reserved stock on the backend.`
+                : `This permanently deletes the legacy order for ${email || 'the user'}.`,
             icon: 'warning',
             showCancelButton: true,
-            confirmButtonColor: '#3085d6',
-            cancelButtonColor: '#d33',
-            confirmButtonText: canonical ? 'Yes, cancel it' : 'Yes, delete it!',
-            background: '#f0fff4',
-            iconColor: '#d33',
+            confirmButtonText: canonical ? 'Yes, cancel it' : 'Yes, delete it',
         });
 
-        if (result.isConfirmed) {
-            try {
-                const response = await api.delete(endpoints.orderById(id));
-                console.log('Delete Response:', response.data);
-                if (response.data.deletedCount > 0 || response.data.message) {
-                    await swal.fire({
-                        title: canonical ? 'Cancelled!' : 'Deleted!',
-                        text: canonical
-                            ? 'The order was cancelled and the reserved stock was released.'
-                            : 'The order has been deleted.',
-                        icon: 'success',
-                        timer: 2000,
-                        showConfirmButton: false,
-                        toast: true,
-                        position: 'top-end',
-                        background: '#f0fff4',
-                        iconColor: '#2e7d32',
-                    });
-                    fetchOrders();
-                } else {
-                    await swal.fire({
-                        title: 'Error!',
-                        text: 'Order not found.',
-                        icon: 'error',
-                        timer: 2000,
-                        showConfirmButton: false,
-                        toast: true,
-                        position: 'top-end',
-                    });
-                }
-            } catch (err) {
-                console.error('Error deleting order:', err);
-                await swal.fire({
-                    title: 'Error!',
-                    text: describeOrderError(err, 'Failed to delete order.'),
-                    icon: 'error',
-                    timer: 2000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                });
-            }
+        if (!result?.isConfirmed) return;
+        actionInFlightRef.current = true;
+        setActionInFlight(`${id}:cancel`);
+        try {
+            await cancelOrder(id);
+            await swal.fire({
+                title: canonical ? 'Order cancelled' : 'Order deleted',
+                text: canonical
+                    ? 'The backend cancelled the order and released its reserved stock.'
+                    : 'The legacy order was deleted.',
+                icon: 'success',
+                timer: 2200,
+                showConfirmButton: false,
+                toast: true,
+            });
+            await fetchOrders();
+        } catch (err) {
+            await swal.fire({
+                title: 'Order not changed',
+                text: describeOrderError(err, 'Failed to cancel the order.'),
+                icon: 'error',
+                timer: 3000,
+                showConfirmButton: false,
+                toast: true,
+            });
+        } finally {
+            actionInFlightRef.current = false;
+            setActionInFlight('');
         }
     }, [fetchOrders]);
 
-    const handleUpdate = useCallback(async (id, email, currentStatus) => {
+    const handleUpdate = useCallback(async (id, currentStatus) => {
         if (currentStatus === 'Paid') {
             await swal.fire({
-                title: 'Error!',
-                text: 'Cannot update a Paid order.',
+                title: 'This legacy order cannot be updated',
+                text: 'Paid orders cannot be changed by the legacy status workflow.',
                 icon: 'error',
-                timer: 2000,
+                timer: 2200,
                 showConfirmButton: false,
                 toast: true,
-                position: 'top-end',
             });
             return;
         }
         const newStatus = currentStatus === 'Pending' ? 'Shipped' : 'Pending';
+        const confirmed = await swal.fire({
+            title: 'Update this legacy order?',
+            text: `The legacy order status will change to ${newStatus}.`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, update it',
+        });
+        if (!confirmed?.isConfirmed) return;
+        actionInFlightRef.current = true;
+        setActionInFlight(`${id}:legacy-status`);
         try {
-            const response = await api.put(endpoints.orderById(id), { status: newStatus });
-            console.log('Update Response:', response.data);
-            if (response.data.modifiedCount > 0) {
-                await swal.fire({
-                    title: 'Updated!',
-                    text: `Order status updated to ${newStatus}.`,
-                    icon: 'success',
-                    timer: 2000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                    background: '#f0fff4',
-                    iconColor: '#2e7d32',
-                });
-                fetchOrders();
-            } else {
-                await swal.fire({
-                    title: 'Error!',
-                    text: 'Order not found or status unchanged.',
-                    icon: 'error',
-                    timer: 2000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                });
-            }
-        } catch (err) {
-            console.error('Error updating order:', err);
+            const result = await updateLegacyOrderStatus(id, newStatus);
+            if (result.modifiedCount < 1) throw new Error('Order not found or status unchanged.');
             await swal.fire({
-                title: 'Error!',
-                text: err.response?.data?.error || 'Failed to update order.',
-                icon: 'error',
+                title: 'Order updated',
+                text: `The legacy order status is now ${newStatus}.`,
+                icon: 'success',
                 timer: 2000,
                 showConfirmButton: false,
                 toast: true,
-                position: 'top-end',
             });
+            await fetchOrders();
+        } catch (err) {
+            await swal.fire({
+                title: 'Order not updated',
+                text: describeOrderError(err, 'Failed to update the legacy order.'),
+                icon: 'error',
+                timer: 2500,
+                showConfirmButton: false,
+                toast: true,
+            });
+        } finally {
+            actionInFlightRef.current = false;
+            setActionInFlight('');
         }
     }, [fetchOrders]);
 
@@ -270,6 +270,7 @@ const ManageOrders = () => {
      * state is never touched by it.
      */
     const handleMarkCodPaid = useCallback(async (order) => {
+        if (!canMarkCodOrderPaid(order) || actionInFlightRef.current) return;
         const confirmed = await swal.fire({
             title: 'Record the cash payment?',
             text: `Confirm that the amount of order ${order._id} was collected in cash.`,
@@ -281,6 +282,8 @@ const ManageOrders = () => {
         });
         if (!confirmed?.isConfirmed) return;
 
+        actionInFlightRef.current = true;
+        setActionInFlight(`${order._id}:cod-paid`);
         try {
             const result = await markCodOrderPaid(order._id);
             await swal.fire({
@@ -294,7 +297,10 @@ const ManageOrders = () => {
                 background: '#f0fff4',
                 iconColor: '#2e7d32',
             });
-            fetchOrders();
+            await fetchOrders();
+            if (detailOrder?._id === result.orderId) {
+                await loadOrderDetail(result.orderId, { ...order, ...result });
+            }
         } catch (err) {
             console.error('Error marking order paid:', err);
             await swal.fire({
@@ -308,8 +314,11 @@ const ManageOrders = () => {
                 background: '#f0fff4',
                 iconColor: '#d33',
             });
+        } finally {
+            actionInFlightRef.current = false;
+            setActionInFlight('');
         }
-    }, [fetchOrders]);
+    }, [detailOrder, fetchOrders, loadOrderDetail]);
 
     /**
      * Moves a canonical order through the fulfillment lifecycle.
@@ -318,35 +327,52 @@ const ManageOrders = () => {
      * refused there and reported here.
      */
     const handleFulfillmentChange = useCallback(async (order, fulfillmentStatus) => {
+        const validActions = getOrderFulfillmentActions(order);
+        if (!validActions.includes(fulfillmentStatus) || actionInFlightRef.current) return;
+
+        const isCancellation = fulfillmentStatus === 'cancelled';
+        const confirmed = await swal.fire({
+            title: isCancellation ? 'Cancel this order?' : 'Change the fulfillment status?',
+            text: isCancellation
+                ? 'This cancels the order and releases its reserved stock on the backend.'
+                : `The fulfillment status will change to ${orderFulfillmentLabel(fulfillmentStatus)}. The payment status is not changed.`,
+            icon: isCancellation ? 'warning' : 'question',
+            showCancelButton: true,
+            confirmButtonText: isCancellation ? 'Yes, cancel it' : 'Yes, update it',
+        });
+        if (!confirmed?.isConfirmed) return;
+
+        actionInFlightRef.current = true;
+        setActionInFlight(`${order._id}:fulfillment`);
         try {
             const result = await updateOrderFulfillment(order._id, fulfillmentStatus);
             await swal.fire({
-                title: 'Updated!',
+                title: 'Order updated',
                 text: `Order ${result.orderId} is now "${orderFulfillmentLabel(result.fulfillmentStatus)}".`,
                 icon: 'success',
                 timer: 2000,
                 showConfirmButton: false,
                 toast: true,
-                position: 'top-end',
-                background: '#f0fff4',
-                iconColor: '#2e7d32',
             });
-            fetchOrders();
+            await fetchOrders();
+            if (detailOrder?._id === result.orderId) {
+                await loadOrderDetail(result.orderId, { ...order, ...result });
+            }
         } catch (err) {
             console.error('Error updating fulfillment:', err);
             await swal.fire({
-                title: 'Error!',
+                title: 'Order not updated',
                 text: describeOrderError(err, 'Failed to update the fulfillment status.'),
                 icon: 'error',
                 timer: 3000,
                 showConfirmButton: false,
                 toast: true,
-                position: 'top-end',
-                background: '#f0fff4',
-                iconColor: '#d33',
             });
+        } finally {
+            actionInFlightRef.current = false;
+            setActionInFlight('');
         }
-    }, [fetchOrders]);
+    }, [detailOrder, fetchOrders, loadOrderDetail]);
 
     const handlePageChange = useCallback((event, value) => {
         setPage(value);
@@ -373,7 +399,15 @@ const ManageOrders = () => {
             <>
                
                 <Container sx={{ my: 8, py: 4 }}>
-                    <Alert severity="error" sx={{ maxWidth: '600px', mx: 'auto', borderRadius: 2 }}>
+                    <Alert
+                        severity="error"
+                        sx={{ maxWidth: '600px', mx: 'auto', borderRadius: 2 }}
+                        action={(
+                            <Button color="inherit" size="small" onClick={fetchOrders}>
+                                Try again
+                            </Button>
+                        )}
+                    >
                         {error}
                     </Alert>
                 </Container>
@@ -429,6 +463,7 @@ const ManageOrders = () => {
                                 <StyledTableCell align="center">Address</StyledTableCell>
                                 <StyledTableCell align="center">Payment</StyledTableCell>
                                 <StyledTableCell align="center">Fulfillment</StyledTableCell>
+                                <StyledTableCell align="center">Order date</StyledTableCell>
                                 <StyledTableCell align="center">Total Price</StyledTableCell>
                                 <StyledTableCell align="center">Actions</StyledTableCell>
                             </TableRow>
@@ -436,7 +471,7 @@ const ManageOrders = () => {
                         <TableBody>
                             {ordersInfo.length === 0 ? (
                                 <TableRow>
-                                    <StyledTableCell colSpan={9} align="center">
+                                    <StyledTableCell colSpan={10} align="center">
                                         <Typography variant="body1" color="text.secondary">
                                             No orders found
                                         </Typography>
@@ -491,20 +526,25 @@ const ManageOrders = () => {
                                             )}
                                         </StyledTableCell>
                                         <StyledTableCell align="center">
-                                            ${order.total_price?.toFixed(2) || '0.00'}
+                                            {order.orderDate
+                                                ? new Date(order.orderDate).toLocaleDateString()
+                                                : 'Not recorded'}
+                                        </StyledTableCell>
+                                        <StyledTableCell align="center">
+                                            ${order.total ?? (order.totalPrice != null ? order.totalPrice.toFixed(2) : '0.00')}
                                         </StyledTableCell>
                                         <StyledTableCell align="center">
                                             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap' }}>
                                                 {isCanonicalOrder(order) ? (
                                                     <>
-                                                        {order.paymentMethod === 'cod'
-                                                        && order.paymentStatus === 'pending' && (
+                                                        {canMarkCodOrderPaid(order) && (
                                                             <Button
                                                                 onClick={() => handleMarkCodPaid(order)}
                                                                 variant="contained"
                                                                 color="success"
                                                                 size="small"
                                                                 startIcon={<PaymentsIcon />}
+                                                                disabled={Boolean(actionInFlight)}
                                                                 aria-label={`Mark order ${order._id} as paid`}
                                                             >
                                                                 Mark paid
@@ -516,19 +556,25 @@ const ManageOrders = () => {
                                                             </InputLabel>
                                                             <Select
                                                                 labelId={`fulfillment-label-${order._id}`}
-                                                                label="Fulfillment"
-                                                                value={order.fulfillmentStatus || 'pending'}
+                                                                label="Change fulfillment"
+                                                                value=""
+                                                                displayEmpty
                                                                 onChange={(event) => handleFulfillmentChange(
                                                                     order,
                                                                     event.target.value
                                                                 )}
                                                                 disabled={
-                                                                    (FULFILLMENT_TRANSITIONS[order.fulfillmentStatus || 'pending'] || [])
-                                                                        .length === 0
+                                                                    getOrderFulfillmentActions(order).length === 0
+                                                                    || Boolean(actionInFlight)
                                                                 }
-                                                                aria-label={`Fulfillment status of order ${order._id}`}
+                                                                aria-label={`Fulfillment actions for order ${order._id}`}
                                                             >
-                                                                {(FULFILLMENT_TRANSITIONS[order.fulfillmentStatus || 'pending'] || [])
+                                                                <MenuItem value="" disabled>
+                                                                        {getOrderFulfillmentActions(order).length === 0
+                                                                        ? 'No actions available'
+                                                                        : 'Choose a valid next status'}
+                                                                    </MenuItem>
+                                                                    {getOrderFulfillmentActions(order)
                                                                     .map((status) => (
                                                                         <MenuItem key={status} value={status}>
                                                                             {orderFulfillmentLabel(status)}
@@ -539,7 +585,7 @@ const ManageOrders = () => {
                                                     </>
                                                 ) : (
                                                     <IconButton
-                                                        onClick={() => handleUpdate(order._id, order.email, order.status)}
+                                                        onClick={() => handleUpdate(order._id, order.status)}
                                                         aria-label="update status"
                                                         color="primary"
                                                         disabled={order.status === 'Paid'}
@@ -555,19 +601,29 @@ const ManageOrders = () => {
                                                     </IconButton>
                                                 )}
                                                 <IconButton
-                                                    onClick={() => handleDelete(order._id, order.email, order)}
-                                                    aria-label="delete"
-                                                    color="error"
-                                                    sx={{
-                                                        '&:hover': {
-                                                            backgroundColor: 'error.light',
-                                                            transform: 'scale(1.2)',
-                                                        },
-                                                        transition: 'transform 0.3s ease',
-                                                    }}
+                                                    onClick={() => loadOrderDetail(order._id, order)}
+                                                    aria-label={`View details for order ${order._id}`}
+                                                    color="primary"
                                                 >
-                                                    <DeleteIcon />
+                                                    <VisibilityIcon />
                                                 </IconButton>
+                                                {!isCanonicalOrder(order) && (
+                                                    <IconButton
+                                                        onClick={() => handleDelete(order._id, order.email, order)}
+                                                        aria-label="delete"
+                                                        color="error"
+                                                        disabled={!canCancelOrder(order) || Boolean(actionInFlight)}
+                                                        sx={{
+                                                            '&:hover': {
+                                                                backgroundColor: 'error.light',
+                                                                transform: 'scale(1.2)',
+                                                            },
+                                                            transition: 'transform 0.3s ease',
+                                                        }}
+                                                    >
+                                                        <DeleteIcon />
+                                                    </IconButton>
+                                                )}
                                             </Box>
                                         </StyledTableCell>
                                     </StyledTableRow>
@@ -600,6 +656,14 @@ const ManageOrders = () => {
                     />
                 </Box>
             </Container>
+            <OrderDetailsDialog
+                open={detailOpen}
+                order={detailOrder}
+                loading={detailLoading}
+                error={detailError}
+                onClose={() => setDetailOpen(false)}
+                onRetry={() => loadOrderDetail(detailOrder?._id, detailOrder)}
+            />
             
         </>
     );

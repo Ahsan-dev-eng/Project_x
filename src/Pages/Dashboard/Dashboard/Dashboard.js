@@ -1,17 +1,12 @@
 import React from 'react';
 import { Box, CircularProgress } from '@mui/material';
-import DashboardIcon from '@mui/icons-material/Dashboard';
-import BorderColorIcon from '@mui/icons-material/BorderColor';
-import PaymentIcon from '@mui/icons-material/Payment';
-import RateReviewIcon from '@mui/icons-material/RateReview';
 import LogoutIcon from '@mui/icons-material/Logout';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import EventNoteIcon from '@mui/icons-material/EventNote';
-import InventoryIcon from '@mui/icons-material/Inventory2';
-import CategoryIcon from '@mui/icons-material/Category';
-import GroupIcon from '@mui/icons-material/Group';
-import MedicalInformationIcon from '@mui/icons-material/MedicalInformation';
-import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
+import {
+    patientNavigationItems,
+    adminNavigationItems,
+    doctorNavigationItems,
+    isNavigationItemActive,
+} from '../../../components/layout/dashboardNavigation';
 import { useNavigate, Routes, Route, useLocation } from 'react-router-dom';
 import DashboardHome from '../DashboardHome/DashboardHome';
 import MyOrders from '../MyOrders/MyOrders';
@@ -35,7 +30,7 @@ import DashboardLayout from '../../../components/layout/DashboardLayout';
 const Dashboard = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const { logout, admin, isLoading } = useAuth();
+    const { logout, admin, role, isLoading } = useAuth();
 
     /**
      * Signs the user out and returns to the login page.
@@ -66,21 +61,33 @@ const Dashboard = () => {
         navigate('/login', { replace: true });
     };
 
-    const menuItems = [
-        { text: 'Dashboard', path: '', icon: <DashboardIcon />, adminOnly: false },
-        { text: admin ? 'Manage All Orders' : 'My Orders', path: admin ? 'manageorders' : 'myorders', icon: <BorderColorIcon />, adminOnly: false },
-        { text: admin ? 'Make Admin' : 'Make Payment', path: admin ? 'makeadmin' : 'makepayment', icon: admin ? <GroupIcon /> : <PaymentIcon />, adminOnly: false },
-        { text: admin ? 'Add Product' : 'Review', path: admin ? 'addproducts' : 'review', icon: <RateReviewIcon />, adminOnly: false },
-        { text: admin ? 'Manage Appointments' : 'My Appointments', path: admin ? 'manageappointments' : 'myappointments', icon: <EventNoteIcon />, adminOnly: false },
-        { text: 'My Health Records', path: 'records', icon: <MedicalInformationIcon />, adminOnly: false },
-        { text: 'Manage Products', path: 'manageproducts', icon: <InventoryIcon />, adminOnly: true },
-        { text: 'Medicine Inventory', path: 'manageinventory', icon: <CategoryIcon />, adminOnly: true },
-        { text: 'Manage Doctors', path: 'managedoctors', icon: <LocalHospitalIcon />, adminOnly: true },
-        { text: 'Go Back', path: null, icon: <ArrowBackIcon />, adminOnly: false, action: () => navigate('/', { replace: true }) },
-        { text: 'Log Out', path: null, icon: <LogoutIcon />, adminOnly: false, action: handleLogout },
-    ];
+    let roleItems = patientNavigationItems;
+    if (admin) {
+        roleItems = adminNavigationItems;
+    } else if (role === 'Doctor') {
+        roleItems = doctorNavigationItems;
+    }
 
-    const visibleItems = menuItems.filter((item) => !item.adminOnly || admin);
+    let dashboardTitle = 'Patient Dashboard';
+    if (admin) {
+        dashboardTitle = 'Admin Dashboard';
+    } else if (role === 'Doctor') {
+        dashboardTitle = 'Doctor Dashboard';
+    }
+
+    const menuItems = [
+        ...roleItems.map((item) => ({
+            ...item,
+            icon: React.createElement(item.icon),
+            active: isNavigationItemActive(location.pathname, item),
+        })),
+        {
+            text: 'Logout',
+            path: null,
+            icon: <LogoutIcon />,
+            action: handleLogout,
+        },
+    ];
 
     const handleNavigate = (item) => {
         if (item.action) {
@@ -88,11 +95,9 @@ const Dashboard = () => {
             return;
         }
         if (item.path !== null) {
-            navigate(`/dashboard${item.path === '' ? '' : '/' + item.path}`);
+            navigate(item.path);
         }
     };
-
-    const activePath = location.pathname.replace(/^\/dashboard\/?/, '');
 
     if (isLoading) {
         return (
@@ -104,10 +109,9 @@ const Dashboard = () => {
 
     return (
         <DashboardLayout
-            menuItems={visibleItems}
-            activePath={activePath}
+            menuItems={menuItems}
             onNavigate={handleNavigate}
-            title="Dashboard"
+            title={dashboardTitle}
         >
             <Routes>
                 <Route index element={<DashboardHome />} />

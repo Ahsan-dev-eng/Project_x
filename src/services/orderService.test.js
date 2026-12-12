@@ -10,11 +10,17 @@ import orderService, {
     ORDER_ERROR_CODES,
     buildOrderRequest,
     buildOrderScope,
+    cancelOrder,
     clearOrderAttempt,
     describeOrderError,
+    fetchAdminOrders,
     fetchCartAvailability,
     fetchOrderById,
+    fetchOrderDetails,
     fetchOrdersByEmail,
+    getOrderFulfillmentActions,
+    markCodOrderPaid,
+    updateOrderFulfillment,
     isAmbiguousOrderError,
     isCanonicalOrder,
     normalisePlacedOrder,
@@ -33,6 +39,7 @@ jest.mock('./api', () => ({
         get: jest.fn(),
         post: jest.fn(),
         put: jest.fn(),
+        delete: jest.fn(),
     },
     getApiErrorMessage: (error, fallback = 'Something went wrong. Please try again.') =>
         error?.userMessage || error?.response?.data?.error || error?.message || fallback,
@@ -178,17 +185,30 @@ describe('normalisePlacedOrder', () => {
 });
 
 describe('fetchOrderById', () => {
-    test('reads the order from the customer own order list', async () => {
-        api.get.mockResolvedValue({
-            data: [
-                { _id: 'order-1', paymentMethod: 'cod', paymentStatus: 'pending', fulfillmentStatus: 'pending' },
-                { _id: 'order-2', paymentMethod: 'stripe', paymentStatus: 'paid', fulfillmentStatus: 'shipped' },
-            ],
+    test('uses the order detail endpoint and preserves the canonical owner-list state', async () => {
+        api.get.mockImplementation((url) => {
+            if (url === '/orders/order-2') {
+                return Promise.resolve({
+                    data: {
+                        _id: 'order-2',
+                        name: 'Jane Doe',
+                        address: '1 Example Street',
+                    },
+                });
+            }
+            return Promise.resolve({
+                data: [
+                    { _id: 'order-1', paymentMethod: 'cod', paymentStatus: 'pending', fulfillmentStatus: 'pending' },
+                    { _id: 'order-2', paymentMethod: 'stripe', paymentStatus: 'paid', fulfillmentStatus: 'shipped' },
+                ],
+            });
         });
 
         const order = await fetchOrderById('jane@example.com', 'order-2');
 
+        expect(api.get).toHaveBeenCalledWith('/orders/order-2');
         expect(api.get).toHaveBeenCalledWith('/orders/jane@example.com');
+        expect(order.name).toBe('Jane Doe');
         expect(order.paymentStatus).toBe('paid');
         expect(order.fulfillmentStatus).toBe('shipped');
     });
@@ -207,6 +227,128 @@ describe('fetchOrdersByEmail', () => {
         api.get.mockResolvedValue({ data: null });
 
         await expect(fetchOrdersByEmail('jane@example.com')).resolves.toEqual([]);
+    });
+});
+
+describe('Admin order API handling', () => {
+    test('uses the paginated Admin listing contract', async () => {
+        api.get.mockResolvedValue({
+            data: {
+                orders: [{
+                    _id: 'order-1',
+                    paymentMethod: 'cod',
+                    paymentStatus: 'pending',
+                    fulfillmentStatus: 'pending',
+                }],
+                total: 1,
+                pages: 1,
+            },
+        });
+
+        const result = await fetchAdminOrders({ page: 2, limit: 10 });
+
+        expect(api.get).toHaveBeenCalledWith('/orders', {
+            params: { page: 2, limit: 10 },
+        });
+        expect(result.orders[0].paymentStatus).toBe('pending');
+        expect(result.pages).toBe(1);
+    });
+
+    test('uses the verified detail endpoint for an order', async () => {
+        api.get.mockResolvedValue({
+            data: {
+                _id: 'order-1',
+                name: 'Jane Doe',
+                address: '1 Example Street',
+            },
+        });
+
+        const result = await fetchOrderDetails('order-1', {
+            _id: 'order-1',
+            paymentMethod: 'cod',
+            paymentStatus: 'paid',
+            fulfillmentStatus: 'confirmed',
+            orderDate: '2026-11-12T10:00:00.000Z',
+        });
+
+        expect(api.get).toHaveBeenCalledWith('/orders/order-1');
+        expect(result.paymentStatus).toBe('paid');
+        expect(result.fulfillmentStatus).toBe('confirmed');
+        expect(result.orderDate).toBe('2026-11-12T10:00:00.000Z');
+    });
+
+    test('records COD payment through the dedicated endpoint', async () => {
+        api.post.mockResolvedValue({
+            data: {
+                orderId: 'order-1',
+                paymentStatus: 'paid',
+                paymentMethod: 'cod',
+                fulfillmentStatus: 'pending',
+            },
+        });
+
+        const result = await markCodOrderPaid('order-1');
+
+        expect(api.post).toHaveBeenCalledWith('/orders/order-1/mark-cod-paid', {});
+        expect(result.paymentStatus).toBe('paid');
+    });
+
+    test('cancels an eligible order through the existing cancellation endpoint', async () => {
+        api.delete.mockResolvedValue({
+            data: {
+                message: 'Order cancelled successfully',
+                orderId: 'order-1',
+                fulfillmentStatus: 'cancelled',
+                paymentStatus: 'pending',
+                stockReleased: true,
+            },
+        });
+
+        const result = await cancelOrder('order-1');
+
+        expect(api.delete).toHaveBeenCalledWith('/orders/order-1');
+        expect(result.fulfillmentStatus).toBe('cancelled');
+        expect(result.stockReleased).toBe(true);
+    });
+
+    test('updates only the fulfillment state', async () => {
+        api.put.mockResolvedValue({
+            data: {
+                orderId: 'order-1',
+                fulfillmentStatus: 'confirmed',
+                paymentStatus: 'pending',
+            },
+        });
+
+        const result = await updateOrderFulfillment('order-1', 'confirmed');
+
+        expect(api.put).toHaveBeenCalledWith('/orders/order-1', {
+            fulfillmentStatus: 'confirmed',
+        });
+        expect(result.fulfillmentStatus).toBe('confirmed');
+        expect(result.paymentStatus).toBe('pending');
+    });
+});
+
+describe('the Admin fulfillment actions', () => {
+    test('offers only transitions allowed by the backend state machine', () => {
+        expect(getOrderFulfillmentActions({
+            paymentMethod: 'cod',
+            paymentStatus: 'pending',
+            fulfillmentStatus: 'pending',
+        })).toEqual(['confirmed', 'cancelled']);
+
+        expect(getOrderFulfillmentActions({
+            paymentMethod: 'stripe',
+            paymentStatus: 'paid',
+            fulfillmentStatus: 'confirmed',
+        })).toEqual(['shipped']);
+
+        expect(getOrderFulfillmentActions({
+            paymentMethod: 'stripe',
+            paymentStatus: 'paid',
+            fulfillmentStatus: 'delivered',
+        })).toEqual([]);
     });
 });
 

@@ -33,6 +33,8 @@ const HealthRecords = () => {
     const navigate = useNavigate();
     const location = useLocation();
 
+    const activePath = location.pathname.replace(/^\/dashboard\/records\/?/, '');
+
     const menuItems = [
         { text: 'Overview', path: '', icon: <DashboardIcon /> },
         { text: 'Health Profile', path: 'profile', icon: <PersonIcon /> },
@@ -48,7 +50,10 @@ const HealthRecords = () => {
             icon: <ArrowBackIcon />,
             action: () => navigate('/dashboard', { replace: true }),
         },
-    ];
+    ].map((item) => ({
+        ...item,
+        active: item.path !== null && item.path === activePath,
+    }));
 
     const handleNavigate = (item) => {
         if (item.action) {
@@ -58,12 +63,9 @@ const HealthRecords = () => {
         navigate(`${BASE_PATH}${item.path ? `/${item.path}` : ''}`);
     };
 
-    const activePath = location.pathname.replace(/^\/dashboard\/records\/?/, '');
-
     return (
         <DashboardLayout
             menuItems={menuItems}
-            activePath={activePath}
             onNavigate={handleNavigate}
             title="My Health Records"
         >

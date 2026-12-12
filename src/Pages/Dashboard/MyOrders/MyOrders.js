@@ -18,10 +18,8 @@
  *  legacy status chip it always had.
  * ============================================================================
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
-import api from '../../../services/api';
-import endpoints from '../../../services/endpoints';
 import useAuth from '../../../Hooks/useAuth';
 import {
     Container,
@@ -38,12 +36,16 @@ import {
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CreditCard from '@mui/icons-material/CreditCard';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import Footer from '../../Shared/Footer/Footer';
 import swal from '../../../services/notification';
 import { payForOrder } from '../../../services/payments';
 import AvailabilityPill from '../../../components/ui/AvailabilityPill';
 import {
+    canCancelOrder,
+    cancelOrder,
     describeOrderError,
+    fetchOrderDetails,
     fetchOrdersByEmail,
     isCanonicalOrder,
     orderFulfillmentLabel,
@@ -51,6 +53,7 @@ import {
     orderPaymentLabel,
     orderPaymentTone,
 } from '../../../services/orderService';
+import OrderDetailsDialog from '../../../components/orders/OrderDetailsDialog';
 
 const MyOrders = () => {
     const { user, isLoading: authLoading } = useAuth();
@@ -59,7 +62,12 @@ const MyOrders = () => {
     const [ordersInfo, setOrdersInfo] = useState([]);
     const [loading, setLoading] = useState(true);
     const [cancelLoading, setCancelLoading] = useState(null); // Track loading for specific order cancellation
+    const cancelInFlightRef = useRef(false);
     const [error, setError] = useState('');
+    const [detailOpen, setDetailOpen] = useState(false);
+    const [detailOrder, setDetailOrder] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailError, setDetailError] = useState('');
 
     const fetchOrders = useCallback(async () => {
         if (!user?.email) {
@@ -92,88 +100,85 @@ const MyOrders = () => {
     }, [authLoading, user?.email, fetchOrders]);
 
     const handleCancelNow = useCallback(
-        async (id, status, order) => {
-            // A canonical order is soft-cancelled by the backend (its stock
-            // reservation is released and it stays in the history), so the
-            // list is re-read afterwards instead of being filtered locally.
-            const canonical = isCanonicalOrder(order);
-            const isPaid = canonical ? order.paymentStatus === 'paid' : status === 'Paid';
-            const isShipped = canonical
-                ? ['shipped', 'delivered'].includes(order.fulfillmentStatus)
-                : status === 'Shipped';
-
-            if (isPaid || isShipped) {
+        async (id, order) => {
+            if (cancelInFlightRef.current) return;
+            if (!canCancelOrder(order)) {
                 await swal.fire({
-                    title: 'Cannot Cancel!',
-                    text: `Cannot cancel a ${status} order.`,
+                    title: 'This order cannot be cancelled',
+                    text: 'Paid, dispatched, delivered and already-cancelled orders are not eligible.',
                     icon: 'error',
                     timer: 3000,
                     showConfirmButton: false,
                     toast: true,
-                    position: 'top-end',
-                    background: '#f0fff4',
-                    iconColor: '#d33',
                 });
                 return;
             }
 
+            const canonical = isCanonicalOrder(order);
             const result = await swal.fire({
-                title: 'Are you sure?',
-                text: "You won't be able to revert this!",
+                title: canonical ? 'Cancel this order?' : 'Delete this legacy order?',
+                text: canonical
+                    ? 'The backend will cancel this order and release its reserved stock. This cannot be undone.'
+                    : 'This legacy order will be permanently deleted.',
                 icon: 'warning',
                 showCancelButton: true,
-                confirmButtonColor: '#3085d6',
-                cancelButtonColor: '#d33',
-                confirmButtonText: 'Yes, delete it!',
-                background: '#f0fff4',
-                iconColor: '#d33',
+                confirmButtonText: canonical ? 'Yes, cancel it' : 'Yes, delete it',
             });
 
-            if (result.isConfirmed) {
-                setCancelLoading(id);
-                try {
-                    const response = await api.delete(endpoints.orderById(id));
-                    console.log('Delete Response:', response.data);
-                    await swal.fire({
-                        title: 'Cancelled!',
-                        text: 'Your order has been cancelled.',
-                        icon: 'success',
-                        timer: 3000,
-                        showConfirmButton: false,
-                        toast: true,
-                        position: 'top-end',
-                        background: '#f0fff4',
-                        iconColor: '#2e7d32',
-                    });
-                    setOrdersInfo(ordersInfo.filter((order) => order._id !== id));
-                    // A canonical order is soft-cancelled, so it stays in the
-                    // history with its new fulfillment state. The list is
-                    // therefore re-read from the backend.
-                    if (canonical) {
-                        await fetchOrders();
-                    }
-                } catch (err) {
-                    console.error('Error cancelling order:', err);
-                    await swal.fire({
-                        title: 'Error!',
-                        text: err.response?.status === 404
-                            ? 'Order not found'
-                            : err.response?.data?.error || 'Failed to cancel the order',
-                        icon: 'error',
-                        timer: 3000,
-                        showConfirmButton: false,
-                        toast: true,
-                        position: 'top-end',
-                        background: '#f0fff4',
-                        iconColor: '#d33',
-                    });
-                } finally {
-                    setCancelLoading(null);
-                }
+            if (!result?.isConfirmed) return;
+            cancelInFlightRef.current = true;
+            setCancelLoading(id);
+            try {
+                await cancelOrder(id);
+                await swal.fire({
+                    title: canonical ? 'Order cancelled' : 'Order deleted',
+                    text: canonical
+                        ? 'The backend cancelled the order and released its reserved stock.'
+                        : 'The legacy order was deleted.',
+                    icon: 'success',
+                    timer: 3000,
+                    showConfirmButton: false,
+                    toast: true,
+                });
+                // Always refresh from the backend. A canonical order stays in
+                // history with a cancelled fulfillment state; a legacy order
+                // is removed by the backend.
+                await fetchOrders();
+            } catch (err) {
+                console.error('Error cancelling order:', err);
+                await swal.fire({
+                    title: 'Order not changed',
+                    text: err.response?.status === 404
+                        ? 'Order not found'
+                        : describeOrderError(err, 'Failed to cancel the order'),
+                    icon: 'error',
+                    timer: 3000,
+                    showConfirmButton: false,
+                    toast: true,
+                });
+            } finally {
+                cancelInFlightRef.current = false;
+                setCancelLoading(null);
             }
         },
-        [ordersInfo, fetchOrders]
+        [fetchOrders]
     );
+
+    const loadOrderDetail = useCallback(async (order) => {
+        setDetailOpen(true);
+        setDetailLoading(true);
+        setDetailError('');
+        try {
+            const result = await fetchOrderDetails(order._id, order);
+            setDetailOrder(result);
+            return result;
+        } catch (err) {
+            setDetailError(describeOrderError(err, 'Failed to load the order details.'));
+            return null;
+        } finally {
+            setDetailLoading(false);
+        }
+    }, []);
 
     const handleMakePayment = useCallback(
         async (orderId) => {
@@ -274,6 +279,11 @@ const MyOrders = () => {
                     severity="error"
                     sx={{ borderRadius: 2, boxShadow: '0 2px 8px rgba(0,0,0,0.1)', maxWidth: '600px', minHeight: '100px', mx: 'auto' }}
                     role="alert"
+                    action={(
+                        <Button color="inherit" size="small" onClick={fetchOrders}>
+                            Try again
+                        </Button>
+                    )}
                 >
                     {error}
                 </Alert>
@@ -496,16 +506,13 @@ const MyOrders = () => {
                                         </Typography>
                                         <Box sx={{ mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                                             <Button
-                                                onClick={() => handleCancelNow(order._id, order.status, order)}
+                                                onClick={() => handleCancelNow(order._id, order)}
                                                 variant="contained"
                                                 color="error"
                                                 size="small"
                                                 disabled={
                                                     cancelLoading === order._id
-                                                    || (isCanonicalOrder(order)
-                                                        ? order.paymentStatus === 'paid'
-                                                            || ['shipped', 'delivered'].includes(order.fulfillmentStatus)
-                                                        : order.status === 'Paid' || order.status === 'Shipped')
+                                                    || !canCancelOrder(order)
                                                 }
                                                 startIcon={<DeleteIcon />}
                                                 sx={{
@@ -520,6 +527,16 @@ const MyOrders = () => {
                                                 aria-label={`Cancel order ${order._id}`}
                                             >
                                                 {cancelLoading === order._id ? 'Cancelling...' : 'Cancel Order'}
+                                            </Button>
+                                            <Button
+                                                onClick={() => loadOrderDetail(order)}
+                                                variant="outlined"
+                                                color="primary"
+                                                size="small"
+                                                startIcon={<VisibilityIcon />}
+                                                aria-label={`View details for order ${order._id}`}
+                                            >
+                                                View details
                                             </Button>
                                             {!isCanonicalOrder(order) && (
                                                 <Button
@@ -551,6 +568,14 @@ const MyOrders = () => {
                     </Grid>
                 )}
             </Container>
+            <OrderDetailsDialog
+                open={detailOpen}
+                order={detailOrder}
+                loading={detailLoading}
+                error={detailError}
+                onClose={() => setDetailOpen(false)}
+                onRetry={() => loadOrderDetail(detailOrder)}
+            />
             <Footer />
         </>
     );

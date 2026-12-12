@@ -14,6 +14,12 @@ export const endpoints = {
     medicineSearch: '/medicine_info/search',
     topRatedMedicine: (id) => `/medicine_info/${id}/top-rated`,
     medicineById: (id) => `/medicine_info/${id}`,
+    // Phase 5.5 - manual available-stock operations (Admin only).
+    // The backend owns the operation fingerprint; the client sends only the
+    // operation-specific value, a reason and an Idempotency-Key header.
+    medicineStock: (id) => `/medicine_info/${id}/stock`,
+    // Phase 5.5 - paginated inventory audit history (Admin only).
+    inventoryAuditHistory: '/admin/inventory/audit-history',
 
     // Cart
     cart: '/cart',

@@ -31,6 +31,13 @@ jest.mock('../../../../Hooks/useAuth', () => ({
 jest.mock('../../../../services/inventoryService', () => ({
     __esModule: true,
     getMedicineInventory: jest.fn(),
+    getMedicineInventoryItem: jest.fn(),
+    readPendingStockOperation: jest.fn(() => null),
+    clearPendingStockOperation: jest.fn(),
+    resolveStockOperationIdempotencyKey: jest.fn(() => 'medimart-inventory-test-key'),
+    updateMedicineStock: jest.fn(),
+    isAmbiguousInventoryError: jest.fn(() => false),
+    writePendingStockOperation: jest.fn(),
     describeInventoryError: (error, fallback = 'Something went wrong.') =>
         error?.response?.data?.error || error?.message || fallback,
     formatStockQuantity: (value) =>
@@ -52,6 +59,15 @@ jest.mock('../../../../services/inventoryService', () => ({
         { value: 'price-asc', label: 'Price: Low to High' },
     ],
     UNKNOWN_STOCK_LABEL: 'Unknown stock',
+    INVENTORY_ERROR_CODES: {},
+    INVENTORY_AUDIT_PAGE_SIZE: 20,
+    INVENTORY_STOCK_OPERATIONS: { SET: 'set', ADJUST: 'adjust' },
+    getInventoryAuditHistory: jest.fn(() => Promise.resolve({
+        auditLogs: [],
+        total: 0,
+        page: 1,
+        pages: 1,
+    })),
 }));
 
 const inventoryResult = (medicines, overrides = {}) => ({
@@ -121,7 +137,6 @@ describe('ManageInventory rendering', () => {
 
         const [row] = rows();
         expect(within(row).getAllByText('Unknown stock')).toHaveLength(3);
-        expect(within(row).queryByText('0 available')).not.toBeInTheDocument();
         expect(within(row).queryByText('Out of stock')).not.toBeInTheDocument();
     });
 
@@ -134,7 +149,7 @@ describe('ManageInventory rendering', () => {
         await screen.findByRole('table', { name: /medicine inventory table/i });
 
         const [row] = rows();
-        expect(within(row).getByText('0 available')).toBeInTheDocument();
+        expect(within(row).getByText('Out of stock')).toBeInTheDocument();
         expect(within(row).getAllByText('2')).toHaveLength(2);
         expect(within(row).queryByText('Unknown stock')).not.toBeInTheDocument();
     });
@@ -185,17 +200,16 @@ describe('ManageInventory states', () => {
     });
 });
 
-describe('ManageInventory read-only scope', () => {
-    test('does not expose unsupported stock update or audit controls', async () => {
+describe('ManageInventory management scope', () => {
+    test('exposes the available-stock action and the audit history without a reserved-stock editor', async () => {
         getMedicineInventory.mockResolvedValue(inventoryResult([medicine()]));
 
         renderPage();
         await screen.findByRole('table', { name: /medicine inventory table/i });
 
-        expect(screen.getByText(/read-only overview/i)).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /update stock/i })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /adjust/i })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /audit history/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /update stock for verified medicine/i })).toBeInTheDocument();
+        expect(screen.getByText(/inventory audit history/i)).toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: /reserved stock/i })).not.toBeInTheDocument();
     });
 });
 

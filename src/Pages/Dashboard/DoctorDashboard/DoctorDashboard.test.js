@@ -89,8 +89,7 @@ describe('DoctorDashboard shell', () => {
     test('renders the doctor sidebar', () => {
         renderDashboard();
 
-        expect(screen.getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'My Profile' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Doctor Overview' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Availability' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'My Appointments' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'My Patients' })).toBeInTheDocument();
@@ -100,36 +99,49 @@ describe('DoctorDashboard shell', () => {
         renderDashboard();
 
         expect(
-            screen.getByRole('heading', { name: 'Doctor Dashboard', level: 6 })
+            screen.getByRole('heading', { name: 'Doctor Dashboard', level: 1 })
         ).toBeInTheDocument();
     });
 
     test('never offers the Admin-only navigation entries to a doctor', () => {
         renderDashboard();
 
-        ['Manage All Orders', 'Make Admin', 'Add Product', 'Manage Appointments', 'Manage Products', 'Manage Doctors'].forEach(
-            (label) => {
-                expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
-            }
-        );
+        [
+            'Manage Orders',
+            'Make Admin',
+            'Add Products',
+            'Manage Appointments',
+            'Manage Products',
+            'Manage Doctors',
+        ].forEach((label) => {
+            expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
+        });
     });
 
     test('never offers the User-only navigation entries to a doctor', () => {
         renderDashboard();
 
-        ['My Orders', 'Make Payment', 'Review', 'My Health Records'].forEach((label) => {
+        [
+            'Overview',
+            'Medicines',
+            'Cart',
+            'My Orders',
+            'Make Payment',
+            'Review',
+            'Health Records',
+        ].forEach((label) => {
             expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
         });
     });
 
     test('marks the active navigation entry', () => {
-        renderDashboard('/doctor/dashboard/profile');
+        renderDashboard('/doctor/dashboard/appointments');
 
-        expect(screen.getByRole('button', { name: 'My Profile' })).toHaveAttribute(
+        expect(screen.getByRole('button', { name: 'My Appointments' })).toHaveAttribute(
             'aria-current',
             'page'
         );
-        expect(screen.getByRole('button', { name: 'Dashboard' })).not.toHaveAttribute(
+        expect(screen.getByRole('button', { name: 'Doctor Overview' })).not.toHaveAttribute(
             'aria-current',
             'page'
         );
@@ -138,23 +150,14 @@ describe('DoctorDashboard shell', () => {
     test('marks the dashboard entry as active on the landing page', () => {
         renderDashboard('/doctor/dashboard');
 
-        expect(screen.getByRole('button', { name: 'Dashboard' })).toHaveAttribute(
+        expect(screen.getByRole('button', { name: 'Doctor Overview' })).toHaveAttribute(
             'aria-current',
             'page'
         );
     });
 });
 
-
 describe('DoctorDashboard navigation', () => {
-    test('navigates to the profile section', () => {
-        renderDashboard();
-
-        fireEvent.click(screen.getByRole('button', { name: 'My Profile' }));
-
-        expect(currentPath()).toBe('/doctor/dashboard/profile');
-    });
-
     test('navigates to the appointments section', () => {
         renderDashboard();
 
@@ -180,25 +183,17 @@ describe('DoctorDashboard navigation', () => {
     });
 
     test('returns to the dashboard landing page', () => {
-        renderDashboard('/doctor/dashboard/profile');
+        renderDashboard('/doctor/dashboard/appointments');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Doctor Overview' }));
 
         expect(currentPath()).toBe('/doctor/dashboard');
-    });
-
-    test('goes back to the site', () => {
-        renderDashboard();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Go Back' }));
-
-        expect(currentPath()).toBe('/');
     });
 
     test('logs the doctor out and returns to the login page', async () => {
         renderDashboard();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Log Out' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
 
         await waitFor(() => expect(currentPath()).toBe('/login'));
         expect(mockLogout).toHaveBeenCalledTimes(1);
@@ -213,7 +208,7 @@ describe('DoctorDashboard navigation', () => {
 
         renderDashboard();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Log Out' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
 
         await waitFor(() => expect(swal.fire).toHaveBeenCalled());
 
@@ -233,12 +228,6 @@ describe('DoctorDashboard nested routes', () => {
         renderDashboard('/doctor/dashboard');
 
         expect(screen.getByText('Doctor dashboard overview')).toBeInTheDocument();
-    });
-
-    test('renders the profile section', () => {
-        renderDashboard('/doctor/dashboard/profile');
-
-        expect(screen.getByText('Doctor professional profile')).toBeInTheDocument();
     });
 
     test('renders the appointments section', () => {

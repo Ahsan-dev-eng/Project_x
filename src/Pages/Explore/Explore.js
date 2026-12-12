@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
     Container,
     GridLegacy as Grid,
@@ -24,6 +24,8 @@ import MedicineInfo from '../Shared/MedicineInfo/MedicineInfo';
 import Navigations from '../Shared/Navigations/Navigations';
 import Footer from '../Shared/Footer/Footer';
 import Chatbot from '../Home/Banner/Chatbot';
+import { useSearchParams } from 'react-router-dom';
+import { MEDICINE_CATEGORIES } from '../Shared/medicineCategories';
 
 const ITEMS_PER_PAGE = 12;
 
@@ -54,9 +56,12 @@ const Explore = () => {
     const [page, setPage] = useState(1);
     const [searchQuery, setSearchQuery] = useState('');
     const [priceRange, setPriceRange] = useState([0, 20000]);
-    const [category, setCategory] = useState('');
     const [sort, setSort] = useState('');
     const [showFilters, setShowFilters] = useState(false);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const requestedCategory = searchParams.get('category');
+    const category = MEDICINE_CATEGORIES.includes(requestedCategory) ? requestedCategory : '';
+    const pendingCategoryRef = useRef(null);
 
     const loadMedicines = useCallback(async () => {
         setLoading(true);
@@ -77,8 +82,15 @@ const Explore = () => {
     }, [searchQuery, priceRange, category, sort, page]);
 
     useEffect(() => {
+        // A category update can also reset pagination or other filters. If the
+        // router and local state render separately, wait for the target URL
+        // category instead of requesting an intermediate filter combination.
+        if (pendingCategoryRef.current !== null) {
+            if (category !== pendingCategoryRef.current) return;
+            pendingCategoryRef.current = null;
+        }
         loadMedicines();
-    }, [loadMedicines]);
+    }, [loadMedicines, category]);
 
     const handleSearchChange = useCallback((e) => {
         setSearchQuery(e.target.value);
@@ -91,9 +103,17 @@ const Explore = () => {
     }, []);
 
     const handleCategoryChange = useCallback((event) => {
-        setCategory(event.target.value);
+        const nextCategory = event.target.value;
+        pendingCategoryRef.current = nextCategory;
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextCategory) {
+            nextParams.set('category', nextCategory);
+        } else {
+            nextParams.delete('category');
+        }
         setPage(1);
-    }, []);
+        setSearchParams(nextParams);
+    }, [searchParams, setSearchParams]);
 
     const handleSortChange = useCallback((event) => {
         setSort(event.target.value);
@@ -109,12 +129,17 @@ const Explore = () => {
     }, []);
 
     const handleResetFilters = useCallback(() => {
+        pendingCategoryRef.current = '';
         setSearchQuery('');
         setPriceRange([0, 20000]);
-        setCategory('');
         setSort('');
         setPage(1);
-    }, []);
+        if (searchParams.has('category')) {
+            const nextParams = new URLSearchParams(searchParams);
+            nextParams.delete('category');
+            setSearchParams(nextParams);
+        }
+    }, [searchParams, setSearchParams]);
 
     return (
         <>
@@ -180,13 +205,14 @@ const Explore = () => {
                             />
                         </Box>
                         <FormControl sx={{ minWidth: '150px' }}>
-                            <InputLabel>Category</InputLabel>
-                            <Select value={category} label="Category" onChange={handleCategoryChange}>
+                            <InputLabel id="medicine-category-label">Category</InputLabel>
+                            <Select labelId="medicine-category-label" value={category} label="Category" onChange={handleCategoryChange}>
                                 <MenuItem value="">All Categories</MenuItem>
-                                <MenuItem value="Pain Relief">Pain Relief</MenuItem>
-                                <MenuItem value="Antibiotics">Antibiotics</MenuItem>
-                                <MenuItem value="Antacids">Antacids</MenuItem>
-                                <MenuItem value="Others">Others</MenuItem>
+                                {MEDICINE_CATEGORIES.map((medicineCategory) => (
+                                    <MenuItem key={medicineCategory} value={medicineCategory}>
+                                        {medicineCategory}
+                                    </MenuItem>
+                                ))}
                             </Select>
                         </FormControl>
                         <Button

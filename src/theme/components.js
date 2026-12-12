@@ -1,3 +1,5 @@
+import { colors, radii } from './tokens';
+
 /**
  * MUI v7 component style overrides. These replace the ad-hoc `sx` styling that
  * was previously scattered across every page, giving the app one coherent look.
@@ -10,7 +12,7 @@ const components = {
                 MozOsxFontSmoothing: 'grayscale',
             },
             '*:focus-visible': {
-                outline: '2px solid #0F766E',
+                outline: `2px solid ${colors.brandDark}`,
                 outlineOffset: '2px',
             },
         },
@@ -21,7 +23,7 @@ const components = {
         },
         styleOverrides: {
             root: {
-                borderRadius: 12,
+                borderRadius: radii.md,
                 minHeight: 44,
                 paddingInline: 20,
                 transition: 'all 0.2s ease',
@@ -52,8 +54,8 @@ const components = {
         },
         styleOverrides: {
             root: {
-                borderRadius: 16,
-                border: '1px solid #E2E8F0',
+                borderRadius: radii.lg,
+                border: `1px solid ${colors.border}`,
                 backgroundImage: 'none',
                 transition: 'box-shadow 0.25s ease, transform 0.25s ease, border-color 0.25s ease',
             },
@@ -73,15 +75,15 @@ const components = {
         styleOverrides: {
             root: {
                 borderRadius: 10,
-                backgroundColor: '#FFFFFF',
+                backgroundColor: colors.surface,
                 '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
                     borderWidth: 2,
                 },
                 '& fieldset': {
-                    borderColor: '#CBD5E1',
+                    borderColor: colors.borderStrong,
                 },
                 '&:hover fieldset': {
-                    borderColor: '#94A3B8',
+                    borderColor: colors.textDisabled,
                 },
             },
         },
@@ -100,17 +102,17 @@ const components = {
         },
         styleOverrides: {
             root: {
-                backgroundColor: '#FFFFFF',
-                color: '#0F172A',
+                backgroundColor: colors.surface,
+                color: colors.textPrimary,
                 boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
-                borderBottom: '1px solid #E2E8F0',
+                borderBottom: `1px solid ${colors.border}`,
             },
         },
     },
     MuiDrawer: {
         styleOverrides: {
             paper: {
-                borderRight: '1px solid #E2E8F0',
+                borderRight: `1px solid ${colors.border}`,
                 backgroundImage: 'none',
             },
         },
@@ -118,13 +120,13 @@ const components = {
     MuiTableCell: {
         styleOverrides: {
             root: {
-                borderBottom: '1px solid #F1F5F9',
+                borderBottom: `1px solid ${colors.borderMuted}`,
                 padding: '12px 16px',
             },
             head: {
                 fontWeight: 700,
-                color: '#334155',
-                backgroundColor: '#F8FAFC',
+                color: colors.textSecondary,
+                backgroundColor: colors.tableHead,
             },
         },
     },
@@ -140,7 +142,7 @@ const components = {
     MuiAlert: {
         styleOverrides: {
             root: {
-                borderRadius: 12,
+                borderRadius: radii.md,
                 alignItems: 'center',
             },
         },
@@ -148,7 +150,7 @@ const components = {
     MuiDialog: {
         styleOverrides: {
             paper: {
-                borderRadius: 16,
+                borderRadius: radii.lg,
                 boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.18)',
             },
         },
@@ -157,7 +159,7 @@ const components = {
         styleOverrides: {
             root: {
                 fontWeight: 600,
-                borderRadius: 8,
+                borderRadius: radii.sm,
             },
         },
     },
@@ -177,7 +179,7 @@ const components = {
         styleOverrides: {
             root: {
                 '& .MuiRating-iconEmpty': {
-                    color: '#CBD5E1',
+                    color: colors.borderStrong,
                 },
             },
         },
@@ -185,8 +187,8 @@ const components = {
     MuiTooltip: {
         styleOverrides: {
             tooltip: {
-                backgroundColor: '#0F172A',
-                borderRadius: 8,
+                backgroundColor: colors.textPrimary,
+                borderRadius: radii.sm,
                 fontSize: '0.75rem',
                 padding: '6px 10px',
             },
@@ -196,7 +198,7 @@ const components = {
         styleOverrides: {
             root: {
                 borderRadius: 999,
-                backgroundColor: '#E2E8F0',
+                backgroundColor: colors.border,
             },
             bar: {
                 borderRadius: 999,
@@ -219,7 +221,7 @@ const components = {
         },
         styleOverrides: {
             root: {
-                borderRadius: 8,
+                borderRadius: radii.sm,
             },
         },
     },
@@ -233,9 +235,9 @@ const components = {
     MuiStepIcon: {
         styleOverrides: {
             root: {
-                color: '#CBD5E1',
-                '&.Mui-active': { color: '#0F766E' },
-                '&.Mui-completed': { color: '#14B8A6' },
+                color: colors.borderStrong,
+                '&.Mui-active': { color: colors.brandDark },
+                '&.Mui-completed': { color: colors.accent },
             },
         },
     },

@@ -13,6 +13,7 @@ import {
     Pagination,
     Paper,
     Select,
+    Divider,
     Table,
     TableBody,
     TableCell,
@@ -24,6 +25,7 @@ import {
     tableCellClasses,
 } from '@mui/material';
 import ClearIcon from '@mui/icons-material/Clear';
+import EditIcon from '@mui/icons-material/Edit';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
@@ -39,7 +41,11 @@ import {
     formatStockQuantity,
     getInventorySnapshot,
     getMedicineInventory,
+    getMedicineInventoryItem,
+    readPendingStockOperation,
 } from '../../../../services/inventoryService';
+import StockOperationDialog from './StockOperationDialog';
+import InventoryAuditHistory from './InventoryAuditHistory';
 
 const StyledTableCell = styled(TableCell)(({ theme }) => ({
     [`&.${tableCellClasses.head}`]: {
@@ -62,21 +68,26 @@ const StyledTableRow = styled(TableRow)(({ theme }) => ({
 }));
 
 /**
- * Admin — Medicine Inventory Overview (read-only).
+ * Admin — Medicine Inventory Management.
  *
- * The current backend exposes inventory fields only through the paginated
- * catalogue endpoint. It does not expose an Admin stock-adjustment endpoint or
- * an inventory-audit endpoint, so this page deliberately offers neither.
+ * The catalogue supplies the current inventory values. Manual operations use
+ * the verified Admin stock endpoint and the audit ledger below records every
+ * before/after change.
  *
  * The backend's accounting model is:
  *   - `onHand`: verified, unreserved units that are still available to order;
  *   - `reservedStock`: units committed to an order;
  *   - physical total: `onHand + reservedStock`.
  *
- * A null/unknown `onHand` is never converted to zero.
+ * A null/unknown `onHand` is never converted to zero, and Admin operations
+ * never modify `reservedStock` directly.
  */
 const ManageInventory = () => {
-    const { admin, isLoading } = useAuth();
+    const { admin, isLoading, user, profile } = useAuth();
+    // The browser-side scope only prevents one Admin from inheriting another
+    // Admin's pending key. The backend still scopes the key to its authenticated
+    // actor. Email is stable across refreshes while the DB profile is loading.
+    const actorId = user?.email || profile?._id || user?.uid || 'admin';
     const [medicines, setMedicines] = useState([]);
     const [total, setTotal] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
@@ -86,6 +97,9 @@ const ManageInventory = () => {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
+    const [stockMedicine, setStockMedicine] = useState(null);
+    const [pendingOperation, setPendingOperation] = useState(null);
+    const [auditRefreshToken, setAuditRefreshToken] = useState(0);
 
     const loadInventory = useCallback(async ({ isRefresh = false } = {}) => {
         if (isRefresh) {
@@ -128,10 +142,32 @@ const ManageInventory = () => {
     useEffect(() => {
         if (admin) {
             loadInventory();
+            setPendingOperation(readPendingStockOperation(actorId));
         } else {
             setLoading(false);
         }
-    }, [admin, loadInventory]);
+    }, [admin, actorId, loadInventory]);
+
+    const openStockOperation = useCallback(async (medicine) => {
+        if (pendingOperation && pendingOperation.medicineId !== medicine._id) {
+            setError('Finish or explicitly abandon the pending stock operation before starting another one.');
+            return;
+        }
+        try {
+            const current = await getMedicineInventoryItem(medicine._id);
+            setStockMedicine({ ...medicine, ...current });
+        } catch (requestError) {
+            setError(describeInventoryError(
+                requestError,
+                'We could not read the current stock of this medicine. Please try again.'
+            ));
+        }
+    }, [pendingOperation]);
+
+    const handleStockCompleted = useCallback(async () => {
+        setAuditRefreshToken((value) => value + 1);
+        await loadInventory({ isRefresh: true });
+    }, [loadInventory]);
 
     if (isLoading || loading) {
         return (
@@ -182,11 +218,33 @@ const ManageInventory = () => {
                 </Box>
 
                 <Alert severity="info" sx={{ mb: 3, borderRadius: 3 }}>
-                    Read-only overview. The backend reports onHand as available
-                    (unreserved) stock; the physical total is onHand + reservedStock.
-                    Admin stock-adjustment and inventory-audit endpoints are not
-                    currently exposed.
+                    Manual operations change verified available stock (onHand) only.
+                    Reserved stock is owned by the order workflow and remains read-only.
+                    Every operation records its before/after values and reason in the audit history.
                 </Alert>
+
+                {pendingOperation && (
+                    <Alert
+                        severity="warning"
+                        sx={{ mb: 3, borderRadius: 3 }}
+                        action={(
+                            <Button
+                                color="inherit"
+                                size="small"
+                                onClick={() => openStockOperation({
+                                    _id: pendingOperation.medicineId,
+                                    medicine_name: pendingOperation.medicineName,
+                                })}
+                            >
+                                Resume
+                            </Button>
+                        )}
+                    >
+                        A stock operation for {pendingOperation.medicineName || pendingOperation.medicineId}
+                        {' '}is still pending. Its idempotency key is preserved so retrying the same
+                        operation cannot apply it twice. Open the operation to retry or abandon it.
+                    </Alert>
+                )}
 
                 {error && (
                     <Box sx={{ mb: 3 }}>
@@ -283,6 +341,7 @@ const ManageInventory = () => {
                                     <StyledTableCell align="right">Reserved</StyledTableCell>
                                     <StyledTableCell align="right">Physical total</StyledTableCell>
                                     <StyledTableCell align="right">Stock status</StyledTableCell>
+                                    <StyledTableCell align="center">Action</StyledTableCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -317,7 +376,7 @@ const ManageInventory = () => {
                                                     />
                                                 ) : inventory.available === 0 ? (
                                                     <Chip
-                                                        label="0 available"
+                                                        label="Out of stock"
                                                         size="small"
                                                         color="warning"
                                                     />
@@ -328,6 +387,17 @@ const ManageInventory = () => {
                                                         color="success"
                                                     />
                                                 )}
+                                            </StyledTableCell>
+                                            <StyledTableCell align="center">
+                                                <Button
+                                                    size="small"
+                                                    variant="outlined"
+                                                    startIcon={<EditIcon />}
+                                                    onClick={() => openStockOperation(medicine)}
+                                                    aria-label={`Update stock for ${medicine.medicine_name || 'medicine'}`}
+                                                >
+                                                    Update stock
+                                                </Button>
                                             </StyledTableCell>
                                         </StyledTableRow>
                                     );
@@ -347,6 +417,23 @@ const ManageInventory = () => {
                         />
                     </Box>
                 )}
+
+                <Divider sx={{ my: 4 }} />
+                <InventoryAuditHistory refreshToken={auditRefreshToken} />
+
+                <StockOperationDialog
+                    open={Boolean(stockMedicine)}
+                    medicine={stockMedicine || {}}
+                    actorId={actorId}
+                    pendingOperation={
+                        pendingOperation?.medicineId === stockMedicine?._id
+                            ? pendingOperation
+                            : null
+                    }
+                    onClose={() => setStockMedicine(null)}
+                    onCompleted={handleStockCompleted}
+                    onPendingChange={setPendingOperation}
+                />
             </Paper>
         </Container>
     );

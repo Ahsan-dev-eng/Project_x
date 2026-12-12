@@ -7,8 +7,13 @@ import TwitterIcon from '@mui/icons-material/Twitter';
 import LinkedInIcon from '@mui/icons-material/LinkedIn';
 import EmailIcon from '@mui/icons-material/Email';
 import PhoneIcon from '@mui/icons-material/Phone';
+import MarketplaceFooter from './MarketplaceFooter';
 
-const Footer = () => {
+const Footer = ({ marketplace = false }) => {
+  if (marketplace) {
+    return <MarketplaceFooter />;
+  }
+
   return (
     <Box
       sx={{

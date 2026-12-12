@@ -17,6 +17,7 @@ import FavoriteIcon from '@mui/icons-material/Favorite';
 import ShareIcon from '@mui/icons-material/Share';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import swal from '../../../services/notification';
+import useReducedMotion from '../../../Hooks/useReducedMotion';
 
 const labels = {
     0.5: 'Useless',
@@ -39,6 +40,9 @@ const ExpandMore = styled((props) => {
     transition: theme.transitions.create('transform', {
         duration: theme.transitions.duration.shortest,
     }),
+    '@media (prefers-reduced-motion: reduce)': {
+        transition: 'none',
+    },
     variants: [
         {
             props: ({ expand }) => !expand,
@@ -51,9 +55,10 @@ const ExpandMore = styled((props) => {
     ],
 }));
 
-const ReviewInfo = ({ reviewInfo, index }) => {
+const ReviewInfo = ({ reviewInfo }) => {
     const [expanded, setExpanded] = useState(false);
     const [liked, setLiked] = useState(false);
+    const prefersReducedMotion = useReducedMotion();
 
     const handleExpandClick = () => {
         setExpanded(!expanded);
@@ -111,57 +116,59 @@ const ReviewInfo = ({ reviewInfo, index }) => {
         <Card
             id={reviewInfo._id}
             sx={{
-                maxWidth: 345,
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
                 borderRadius: 3,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                background: 'linear-gradient(135deg, #ffffff, #f9fbfc)',
+                bgcolor: 'background.paper',
                 position: 'relative',
-                overflow: 'visible',
+                overflow: 'hidden',
                 '&:hover': {
-                    boxShadow: '0 6px 16px rgba(0,0,0,0.2)',
+                    borderColor: 'primary.light',
                 },
             }}
         >
             <CardHeader
                 avatar={
-                    <Avatar sx={{ bgcolor: red[500] }} aria-label="reviewer">
+                    <Avatar sx={{ bgcolor: 'primary.main' }} aria-label="reviewer">
                         {getInitials(reviewInfo.name)}
                     </Avatar>
                 }
                 title={reviewInfo.name}
                 subheader={new Date(reviewInfo.date).toLocaleDateString()}
-                sx={{ bgcolor: '#e3f2fd', color: '#1976d2' }}
+                sx={{
+                    bgcolor: 'rgba(20, 184, 166, 0.09)',
+                    color: 'primary.dark',
+                    '& .MuiCardHeader-subheader': { color: 'text.secondary' },
+                }}
             />
-            <CardContent>
-                <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+            <CardContent sx={{ flexGrow: 1 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
                     <Rating
                         value={reviewInfo.rating}
                         precision={0.5}
                         readOnly
-                        sx={{ '& .MuiRating-iconFilled': { color: '#1976d2' } }}
+                        sx={{ '& .MuiRating-iconFilled': { color: 'warning.main' } }}
                     />
-                    <Typography variant="body2" sx={{ ml: 1, color: '#1976d2' }}>
+                    <Typography variant="body2" sx={{ ml: 1, color: 'primary.dark' }}>
                         {labels[reviewInfo.rating]}
                     </Typography>
                 </Box>
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{
-                        maxHeight: expanded ? 'none' : '3em',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        display: '-webkit-box',
-                        WebkitLineClamp: expanded ? 'none' : 2,
-                        WebkitBoxOrient: 'vertical',
-                    }}
+                <Collapse
+                    in={expanded}
+                    timeout={prefersReducedMotion ? 0 : 'auto'}
+                    collapsedSize="3.2em"
                 >
-                    {reviewInfo.feedback}
-                </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                        {reviewInfo.feedback}
+                    </Typography>
+                </Collapse>
             </CardContent>
-            <CardActions disableSpacing>
+            <CardActions disableSpacing sx={{ mt: 'auto', borderTop: '1px solid', borderColor: 'divider', px: 1 }}>
                 <IconButton
                     aria-label="add to favorites"
+                    aria-pressed={liked}
                     onClick={handleLikeClick}
                     sx={{ color: liked ? red[500] : 'inherit' }}
                 >
@@ -175,19 +182,12 @@ const ReviewInfo = ({ reviewInfo, index }) => {
                         expand={expanded}
                         onClick={handleExpandClick}
                         aria-expanded={expanded}
-                        aria-label="show more"
+                        aria-label={expanded ? 'show less' : 'show more'}
                     >
                         <ExpandMoreIcon />
                     </ExpandMore>
                 )}
             </CardActions>
-            <Collapse in={expanded} timeout="auto" unmountOnExit>
-                <CardContent>
-                    <Typography variant="body2" color="text.secondary">
-                        {reviewInfo.feedback}
-                    </Typography>
-                </CardContent>
-            </Collapse>
         </Card>
     );
 };
