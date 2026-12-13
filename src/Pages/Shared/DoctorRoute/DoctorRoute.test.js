@@ -1,18 +1,12 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import DoctorRoute from './DoctorRoute';
-import { getDoctorApplicationStatus } from '../../../services/doctorApplicationsService';
 
 const mockNavigate = jest.fn();
 
 jest.mock('../../../Hooks/useAuth', () => ({
     __esModule: true,
     default: () => mockUseAuth(),
-}));
-
-jest.mock('../../../services/doctorApplicationsService', () => ({
-    __esModule: true,
-    getDoctorApplicationStatus: jest.fn(),
 }));
 
 jest.mock('react-router-dom', () => ({
@@ -31,6 +25,10 @@ const authState = (overrides = {}) => ({
     role: 'User',
     profileLoaded: true,
     isLoading: false,
+    doctorVerificationStatus: null,
+    doctorVerificationLoading: false,
+    doctorVerificationError: '',
+    refreshDoctorVerification: jest.fn(),
     ...overrides,
 });
 
@@ -44,13 +42,6 @@ const renderGuard = () =>
 beforeEach(() => {
     jest.clearAllMocks();
     mockUseAuth.mockReturnValue(authState());
-    getDoctorApplicationStatus.mockResolvedValue({
-        verificationStatus: 'approved',
-        applicationSubmittedAt: '2026-12-03T00:00:00.000Z',
-        applicationNote: '',
-        credentialsSubmitted: true,
-        credentialCount: 1,
-    });
 });
 
 describe('DoctorRoute access control', () => {
@@ -81,15 +72,15 @@ describe('DoctorRoute access control', () => {
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
     });
 
-    test('refuses an ordinary User account', async () => {
+    test('refuses an ordinary User account', () => {
         mockUseAuth.mockReturnValue(authState({ role: 'User' }));
 
         renderGuard();
 
-        expect(await screen.findByText(/this area is for approved doctors/i)).toBeInTheDocument();
+        expect(screen.getByText(/this area is for approved doctors/i)).toBeInTheDocument();
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
-        // The verification status is never even requested for a non-doctor.
-        expect(getDoctorApplicationStatus).not.toHaveBeenCalled();
+        // A non-doctor is refused on role alone; the verification state is never used.
+        expect(mockUseAuth().refreshDoctorVerification).not.toHaveBeenCalled();
     });
 
     test('waits for the database-backed profile before deciding', () => {
@@ -101,97 +92,90 @@ describe('DoctorRoute access control', () => {
         expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    test('fails closed when the profile could not be loaded', async () => {
+    test('fails closed when the profile could not be loaded', () => {
         // The profile lookup finished but the role is unknown, so the access
         // is denied instead of waiting for a profile that never arrives.
         mockUseAuth.mockReturnValue(
-            authState({ role: '', profile: null, profileLoaded: true })
+            authState({ role: '', profile: null, profileLoaded: true, profileError: 'load failed' })
         );
 
         renderGuard();
 
-        expect(await screen.findByText(/this area is for approved doctors/i)).toBeInTheDocument();
+        expect(screen.getByText(/your account could not be verified/i)).toBeInTheDocument();
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
     });
 
-    test('admits an approved Doctor account', async () => {
-        mockUseAuth.mockReturnValue(authState({ role: 'Doctor' }));
+    test('admits an approved Doctor account', () => {
+        mockUseAuth.mockReturnValue(authState({ role: 'Doctor', doctorVerificationStatus: 'approved' }));
 
         renderGuard();
 
-        expect(await screen.findByText('Doctor only content')).toBeInTheDocument();
-        expect(getDoctorApplicationStatus).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Doctor only content')).toBeInTheDocument();
     });
 
-    test('refuses a Doctor whose application is not approved', async () => {
-        mockUseAuth.mockReturnValue(authState({ role: 'Doctor' }));
-        getDoctorApplicationStatus.mockResolvedValue({
-            verificationStatus: 'suspended',
-            applicationSubmittedAt: '2026-12-03T00:00:00.000Z',
-            applicationNote: '',
-            credentialsSubmitted: true,
-            credentialCount: 1,
-        });
+    test('shows a spinner while the verification status is loading', () => {
+        mockUseAuth.mockReturnValue(authState({ role: 'Doctor', doctorVerificationLoading: true }));
 
         renderGuard();
 
-        expect(
-            await screen.findByText(/your doctor application is not approved yet/i)
-        ).toBeInTheDocument();
+        expect(screen.getByRole('progressbar')).toBeInTheDocument();
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
     });
 
-    test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended'])(
-        'refuses a Doctor whose application is %s',
-        async (verificationStatus) => {
-            mockUseAuth.mockReturnValue(authState({ role: 'Doctor' }));
-            getDoctorApplicationStatus.mockResolvedValue({
-                verificationStatus,
-                applicationSubmittedAt: '2026-12-03T00:00:00.000Z',
-                applicationNote: '',
-                credentialsSubmitted: true,
-                credentialCount: 1,
-            });
+    test('shows a retryable error when verification could not be confirmed', () => {
+        // A network/server failure is NOT the same as not-approved.
+        mockUseAuth.mockReturnValue(
+            authState({ role: 'Doctor', doctorVerificationError: 'We could not confirm your doctor verification status.' })
+        );
+
+        renderGuard();
+
+        expect(screen.getByText(/your doctor verification could not be confirmed/i)).toBeInTheDocument();
+        expect(screen.getByText(/we could not confirm your doctor verification status/i)).toBeInTheDocument();
+        expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
+        // The denial wording must NOT be shown for an API failure.
+        expect(screen.queryByText(/not approved yet/i)).not.toBeInTheDocument();
+    });
+
+    test('refuses a Doctor whose application is not approved', () => {
+        mockUseAuth.mockReturnValue(authState({ role: 'Doctor', doctorVerificationStatus: 'suspended' }));
+
+        renderGuard();
+
+        expect(screen.getByText(/your doctor application is not approved yet/i)).toBeInTheDocument();
+        expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
+    });
+
+    test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended', null])(
+        'refuses a Doctor whose application status is %s',
+        (verificationStatus) => {
+            mockUseAuth.mockReturnValue(authState({ role: 'Doctor', doctorVerificationStatus: verificationStatus }));
 
             renderGuard();
 
-            await waitFor(() => expect(getDoctorApplicationStatus).toHaveBeenCalled());
             expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
         }
     );
 
-    test('refuses a Doctor whose status cannot be confirmed', async () => {
-        mockUseAuth.mockReturnValue(authState({ role: 'Doctor' }));
-        getDoctorApplicationStatus.mockRejectedValue({
-            response: { status: 404, data: { error: 'No doctor application found for this account' } },
-        });
+    test('does not treat an Admin account as a doctor', () => {
+        mockUseAuth.mockReturnValue(authState({ role: 'Admin', admin: true }));
 
         renderGuard();
 
-        expect(
-            await screen.findByText(/no doctor application found for this account/i)
-        ).toBeInTheDocument();
+        expect(screen.getByText(/this area is for approved doctors/i)).toBeInTheDocument();
         expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
     });
 
-    test('does not treat an Admin account as a doctor', async () => {
-        mockUseAuth.mockReturnValue(authState({ role: 'Admin' }));
+    test('never issues its own verification request', () => {
+        // DoctorRoute reads the shared auth state; it must not call any
+        // doctor-application service itself.
+        mockUseAuth.mockReturnValue(authState({ role: 'Doctor', doctorVerificationStatus: 'approved' }));
 
         renderGuard();
 
-        expect(await screen.findByText(/this area is for approved doctors/i)).toBeInTheDocument();
-        expect(screen.queryByText('Doctor only content')).not.toBeInTheDocument();
-    });
-
-    test('never calls the Admin-only endpoints to check the status', async () => {
-        mockUseAuth.mockReturnValue(authState({ role: 'Doctor' }));
-
-        renderGuard();
-
-        await screen.findByText('Doctor only content');
-        // The applicant's own status endpoint is the only one used.
-        expect(getDoctorApplicationStatus).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Doctor only content')).toBeInTheDocument();
+        expect(mockUseAuth().refreshDoctorVerification).not.toHaveBeenCalled();
     });
 });
 

@@ -17,7 +17,7 @@ import { useCart } from '../../Context/CartProvider';
  * Touch targets are 44px+ and the bar respects safe-area insets on iOS.
  */
 const MobileBottomNav = () => {
-    const { user, role } = useAuth();
+    const { user, role, doctorVerificationStatus } = useAuth();
     const { count } = useCart();
     const location = useLocation();
 
@@ -36,7 +36,7 @@ const MobileBottomNav = () => {
         { label: 'Doctors', path: '/doctors', icon: MedicalServices },
         ...(user?.email
             ? [
-                ...(role === 'Doctor'
+                ...(role === 'Doctor' && doctorVerificationStatus === 'approved'
                     ? [{ label: 'Doctor', path: '/doctor/dashboard', icon: LocalHospital }]
                     : [{ label: 'Records', path: '/dashboard/records', icon: Description }]),
                 { label: 'Dashboard', path: '/dashboard', icon: Dashboard },

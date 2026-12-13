@@ -42,7 +42,7 @@ const collapsedDrawerWidth = layout.collapsedSidebarWidth;
  */
 const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children }) => {
     const navigate = useNavigate();
-    const { user, profile, role, admin, logout } = useAuth();
+    const { user, profile, role, admin, logout, doctorVerificationStatus } = useAuth();
     const [mobileOpen, setMobileOpen] = useState(false);
     const [collapsed, setCollapsed] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -412,7 +412,7 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                     )}
                 </Box>
                 <Divider />
-                {role === 'Doctor' && !admin && (
+                {role === 'Doctor' && !admin && doctorVerificationStatus === 'approved' && (
                     <MenuItem onClick={handleDoctorProfile}>
                         <ListItemIcon>
                             <PersonOutlineIcon fontSize="small" />

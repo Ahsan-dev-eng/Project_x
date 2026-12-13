@@ -10,7 +10,10 @@ import api, {
     AUTH_ERROR_EVENT,
     SESSION_RENEWED_EVENT,
 } from '../services/api';
-import { getCurrentUserProfile } from '../services/doctorApplicationsService';
+import {
+    getCurrentUserProfile,
+    getDoctorApplicationStatus,
+} from '../services/doctorApplicationsService';
 import { __firebaseUser as mockFirebaseUser } from '../services/firebaseAuth';
 import {
     createUserWithEmailAndPassword,
@@ -93,6 +96,12 @@ jest.mock('../services/api', () => ({
 jest.mock('../services/doctorApplicationsService', () => ({
     __esModule: true,
     getCurrentUserProfile: jest.fn(),
+    getDoctorApplicationStatus: jest.fn(),
+    isNoDoctorApplicationError: (error) =>
+        error?.response?.status === 404 &&
+        error?.response?.data?.error === 'No doctor application found for this account',
+    describeDoctorApplicationError: (error, fallback = 'Something went wrong.') =>
+        error?.response?.data?.error || error?.message || fallback,
 }));
 
 /**
@@ -170,6 +179,7 @@ beforeEach(() => {
     signInWithEmailAndPassword.mockResolvedValue({ user: mockFirebaseUser });
     signOut.mockResolvedValue(undefined);
     getCurrentUserProfile.mockResolvedValue(profileFor('User'));
+    getDoctorApplicationStatus.mockResolvedValue({ verificationStatus: 'approved' });
 
     // CRA enables `resetMocks`, so the implementations of the mocked modules
     // are restored for every test.
@@ -1164,5 +1174,128 @@ describe('useFirebase password reset', () => {
             args.some((arg) => arg && typeof arg === 'object')
         );
         expect(loggedObjects).toHaveLength(0);
+    });
+});
+
+describe('useFirebase doctor verification', () => {
+    test('fetches the verification status once when the role is Doctor', async () => {
+        getCurrentUserProfile.mockResolvedValue(profileFor('Doctor'));
+        getDoctorApplicationStatus.mockResolvedValue({ verificationStatus: 'approved' });
+        const view = renderHookValue();
+
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+
+        await waitFor(() => expect(view.current.doctorVerificationStatus).toBe('approved'));
+        expect(getDoctorApplicationStatus).toHaveBeenCalledTimes(1);
+        expect(view.current.doctorVerificationError).toBe('');
+        expect(view.current.doctorVerificationLoading).toBe(false);
+    });
+
+    test('does not fetch verification for a non-Doctor role', async () => {
+        getCurrentUserProfile.mockResolvedValue(profileFor('User'));
+        const view = renderHookValue();
+
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+
+        await waitFor(() => expect(view.current.role).toBe('User'));
+        expect(getDoctorApplicationStatus).not.toHaveBeenCalled();
+        expect(view.current.doctorVerificationStatus).toBeNull();
+    });
+
+    test('a verification failure sets a retryable error without signing out', async () => {
+        const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+        getCurrentUserProfile.mockResolvedValue(profileFor('Doctor'));
+        getDoctorApplicationStatus.mockRejectedValue({
+            response: { status: 500, data: { error: 'server down' } },
+        });
+        const view = renderHookValue();
+
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+
+        await waitFor(() => expect(view.current.doctorVerificationError).toBeTruthy());
+        expect(view.current.doctorVerificationStatus).toBeNull();
+        expect(view.current.doctorVerificationLoading).toBe(false);
+        // The Firebase identity and backend session are preserved.
+        expect(view.current.user.email).toBe('jane@example.com');
+        expect(view.current.token).toBe('session-token');
+        expect(typeof view.current.refreshDoctorVerification).toBe('function');
+        consoleError.mockRestore();
+    });
+
+    test('the expected no-application 404 is fail-closed without an error', async () => {
+        getCurrentUserProfile.mockResolvedValue(profileFor('Doctor'));
+        getDoctorApplicationStatus.mockRejectedValue({
+            response: {
+                status: 404,
+                data: { error: 'No doctor application found for this account' },
+            },
+        });
+        const view = renderHookValue();
+
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+
+        await waitFor(() => expect(view.current.doctorVerificationLoading).toBe(false));
+        expect(view.current.doctorVerificationStatus).toBeNull();
+        expect(view.current.doctorVerificationError).toBe('');
+    });
+
+    test('a stale verification response from a previous account is ignored', async () => {
+        getCurrentUserProfile.mockResolvedValue(profileFor('Doctor'));
+        const verification = deferred();
+        let verificationStarted;
+        const started = new Promise((resolve) => {
+            verificationStarted = resolve;
+        });
+        getDoctorApplicationStatus.mockImplementation(() => {
+            verificationStarted();
+            return verification.promise;
+        });
+        const view = renderHookValue();
+
+        // The role-watching effect fires after the profile resolves, so the
+        // verification request starts during this act() flush (not before it).
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+        await started;
+        expect(getDoctorApplicationStatus).toHaveBeenCalledTimes(1);
+
+        // The Firebase account changes before the verification resolves.
+        mockFirebaseUser.uid = 'firebase-uid-2';
+        mockFirebaseUser.email = 'other@example.com';
+
+        await act(async () => {
+            verification.resolve({ verificationStatus: 'approved' });
+        });
+
+        // The stale approved status must never be applied to the new account.
+        expect(view.current.doctorVerificationStatus).toBeNull();
+    });
+
+    test('logout clears the doctor verification state', async () => {
+        getCurrentUserProfile.mockResolvedValue(profileFor('Doctor'));
+        getDoctorApplicationStatus.mockResolvedValue({ verificationStatus: 'approved' });
+        const view = renderHookValue();
+
+        await act(async () => {
+            await authStateListener(mockFirebaseUser);
+        });
+        await waitFor(() => expect(view.current.doctorVerificationStatus).toBe('approved'));
+
+        await act(async () => {
+            await view.current.logout();
+        });
+
+        expect(view.current.doctorVerificationStatus).toBeNull();
+        expect(view.current.doctorVerificationError).toBe('');
+        expect(view.current.doctorVerificationLoading).toBe(false);
     });
 });

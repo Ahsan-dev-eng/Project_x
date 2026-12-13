@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Alert, AlertTitle, Box, Button, CircularProgress, Typography } from '@mui/material';
 import { Navigate, useLocation } from 'react-router-dom';
 import useAuth from '../../../Hooks/useAuth';
-import { getDoctorApplicationStatus } from '../../../services/doctorApplicationsService';
 
 /**
  * The role the backend assigns to an approved doctor account.
@@ -10,22 +9,24 @@ import { getDoctorApplicationStatus } from '../../../services/doctorApplications
 const DOCTOR_ROLE = 'Doctor';
 
 /**
- * DoctorRoute — guards the pages that need an APPROVED doctor account.
+ * DoctorRoute - guards the pages that need an APPROVED doctor account.
  *
- * It follows the same pattern as the shared `PrivateRoute` and `AdminRoute`:
+ * It follows the same pattern as the shared PrivateRoute and AdminRoute:
  *
  *  - an unauthenticated visitor is sent to the login page and the requested
- *    location is preserved, exactly like `PrivateRoute` does;
+ *    location is preserved, exactly like PrivateRoute does;
  *  - an authenticated account that is not a doctor is refused;
  *  - a doctor account whose application is NOT approved is refused as well.
  *
- * The role alone is NOT enough. The backend's `requireDoctor` middleware only
- * grants access when the linked doctor profile has the `approved` verification
- * status, and a suspended doctor keeps the `Doctor` role in the database. The
- * frontend therefore reads the applicant's OWN status from
- * `GET /doctor/application/status` and applies the same rule.
+ * The role alone is NOT enough. The backend requireDoctor middleware only
+ * grants access when the linked doctor profile has the approved verification
+ * status, and a suspended doctor keeps the Doctor role in the database. The
+ * verification status is owned by the auth hook (useFirebase) and exposed
+ * through useAuth as doctorVerificationStatus, so this guard NEVER issues
+ * its own GET /doctor/application/status request - there is exactly one
+ * source of truth for the verification state.
  *
- * The backend `requireDoctor` middleware remains the final authorization
+ * The backend requireDoctor middleware remains the final authorization
  * boundary for every protected API request. This guard only avoids showing a
  * page the account cannot use.
  */
@@ -38,53 +39,14 @@ const DoctorRoute = ({ children }) => {
         profileLoading,
         retryProfile,
         isLoading,
+        doctorVerificationStatus,
+        doctorVerificationLoading,
+        doctorVerificationError,
+        refreshDoctorVerification,
     } = useAuth();
     const location = useLocation();
 
-    const [checking, setChecking] = useState(true);
-    const [verificationStatus, setVerificationStatus] = useState(null);
-    const [verificationError, setVerificationError] = useState('');
-
-    useEffect(() => {
-        // The role is unknown until the database-backed profile is loaded.
-        if (!user?.email || !profileLoaded) return undefined;
-        if (role !== DOCTOR_ROLE) {
-            setChecking(false);
-            return undefined;
-        }
-
-        let isActive = true;
-        setChecking(true);
-
-        // The applicant's own status endpoint. It is the same endpoint the
-        // applicant uses, so no Admin-only information is involved.
-        getDoctorApplicationStatus()
-            .then((status) => {
-                if (!isActive) return;
-                setVerificationStatus(status?.verificationStatus || null);
-                setVerificationError('');
-            })
-            .catch((error) => {
-                if (!isActive) return;
-                // A doctor without an application cannot be approved either.
-                setVerificationStatus(null);
-                setVerificationError(
-                    error?.response?.data?.error ||
-                        'We could not confirm your doctor verification status.'
-                );
-            })
-            .finally(() => {
-                if (!isActive) return;
-                setChecking(false);
-            });
-
-        return () => {
-            isActive = false;
-        };
-    }, [user, role, profileLoaded]);
-
-    // The authentication state is still being restored, so nothing is decided
-    // yet.
+    // The authentication state is still being restored, so nothing is decided yet.
     if (isLoading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
@@ -133,11 +95,15 @@ const DoctorRoute = ({ children }) => {
         );
     }
 
+    // Only a Doctor-role account can pass; everyone else is refused here,
+    // before any verification state is even considered.
     if (role !== DOCTOR_ROLE) {
         return <DoctorAccessDenied reason="onlyDoctor" />;
     }
 
-    if (checking) {
+    // The verification status is still being fetched for this Doctor account.
+    // Access is never granted while the status is unknown/loading.
+    if (doctorVerificationLoading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
                 <CircularProgress color="primary" />
@@ -145,14 +111,42 @@ const DoctorRoute = ({ children }) => {
         );
     }
 
-    if (verificationStatus !== 'approved') {
+    /**
+     * The verification request failed (network/server error). This is NOT the
+     * same as "not approved": the account is fail-closed and the lookup can be
+     * retried through the shared auth state.
+     */
+    if (doctorVerificationError) {
         return (
-            <DoctorAccessDenied
-                reason="notApproved"
-                verificationStatus={verificationStatus}
-                errorMessage={verificationError}
-            />
+            <Box sx={{ maxWidth: 560, mx: 'auto', mt: { xs: 4, md: 8 }, px: 2 }}>
+                <Alert
+                    severity="warning"
+                    sx={{ borderRadius: 3 }}
+                    action={
+                        <Button
+                            color="inherit"
+                            size="small"
+                            onClick={refreshDoctorVerification}
+                            disabled={doctorVerificationLoading}
+                        >
+                            Retry
+                        </Button>
+                    }
+                >
+                    <AlertTitle sx={{ fontWeight: 700 }}>
+                        Your doctor verification could not be confirmed
+                    </AlertTitle>
+                    {doctorVerificationError}
+                </Alert>
+            </Box>
         );
+    }
+
+    // The verification status is known. Only approved unlocks the area;
+    // pending, under-review, requires-changes, rejected, suspended and
+    // "no application" (null) are all refused.
+    if (doctorVerificationStatus !== 'approved') {
+        return <DoctorAccessDenied reason="notApproved" verificationStatus={doctorVerificationStatus} />;
     }
 
     return children;
@@ -164,7 +158,7 @@ const DoctorRoute = ({ children }) => {
  * It explains the situation instead of showing a blank screen, and it never
  * claims that the account is a doctor.
  */
-const DoctorAccessDenied = ({ reason, verificationStatus, errorMessage }) => {
+const DoctorAccessDenied = ({ reason, verificationStatus }) => {
     const notApproved = reason === 'notApproved';
 
     return (
@@ -179,15 +173,11 @@ const DoctorAccessDenied = ({ reason, verificationStatus, errorMessage }) => {
                 {notApproved ? (
                     <>
                         <Typography variant="body2" sx={{ mb: 2 }}>
-                            {errorMessage ||
-                                'Your doctor access needs an approved application. An administrator '
+                            {verificationStatus
+                                ? 'Your doctor access needs an approved application. Current status: ' + verificationStatus + '.'
+                                : 'Your doctor access needs an approved application. An administrator '
                                     + 'reviews every application before the doctor features are unlocked.'}
                         </Typography>
-                        {verificationStatus && (
-                            <Typography variant="body2" sx={{ mb: 2 }}>
-                                Current status: <strong>{verificationStatus}</strong>
-                            </Typography>
-                        )}
                         <Button variant="contained" href="/doctor/application/status">
                             View my application
                         </Button>

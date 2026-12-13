@@ -20,7 +20,12 @@ import api, {
 } from '../services/api';
 import endpoints from '../services/endpoints';
 import { getFirebaseAuth } from '../services/firebaseAuth';
-import { getCurrentUserProfile } from '../services/doctorApplicationsService';
+import {
+    getCurrentUserProfile,
+    getDoctorApplicationStatus,
+    isNoDoctorApplicationError,
+    describeDoctorApplicationError,
+} from '../services/doctorApplicationsService';
 
 const auth = getFirebaseAuth();
 
@@ -221,12 +226,19 @@ const useFirebase = () => {
     const [profileError, setProfileError] = useState('');
     /** True while a profile lookup is in flight. */
     const [profileLoading, setProfileLoading] = useState(false);
+    const [doctorVerificationStatus, setDoctorVerificationStatus] = useState(null);
+    const [doctorVerificationLoading, setDoctorVerificationLoading] = useState(false);
+    const [doctorVerificationError, setDoctorVerificationError] = useState('');
 
     // The uid whose profile is currently held, so one authentication
     // transition never triggers more than one `/users/me` request.
     const profileLoadedFor = useRef(null);
     // The in-flight profile request, so concurrent callers share it.
     const profileRequest = useRef(null);
+    // The uid whose doctor verification status is currently held.
+    const doctorVerificationLoadedFor = useRef(null);
+    // The in-flight doctor verification request, so concurrent callers share it.
+    const doctorVerificationRequest = useRef(null);
     // The in-flight password reset request, so a duplicate submission cannot
     // produce a second Firebase request.
     const resetInFlight = useRef(false);
@@ -293,6 +305,12 @@ const useFirebase = () => {
         setProfileError('');
         setProfileLoading(false);
         profileLoadedFor.current = null;
+        // Clear doctor verification state for the previous account.
+        setDoctorVerificationStatus(null);
+        setDoctorVerificationError('');
+        setDoctorVerificationLoading(false);
+        doctorVerificationLoadedFor.current = null;
+        doctorVerificationRequest.current = null;
     }, [updateAdmin]);
 
     /**
@@ -494,6 +512,92 @@ const useFirebase = () => {
     }, [refreshProfile]);
 
     /**
+     * Fetches the authenticated account's doctor verification status.
+     *
+     * Only called when the backend role is `Doctor`. Single-flight per
+     * account, with uid/epoch guards so a stale response from a previous
+     * account can never overwrite the current account's state.
+     *
+     * @returns {Promise<object|null>} the status payload, or null
+     */
+    const refreshDoctorVerification = useCallback(async () => {
+        const currentUser = auth.currentUser;
+        const uid = currentUser?.uid || currentUser?.email || null;
+        if (!uid) return null;
+
+        // Single flight: concurrent callers share one in-flight request.
+        if (doctorVerificationRequest.current) return doctorVerificationRequest.current;
+
+        const epoch = authEpoch.current;
+
+        const request = (async () => {
+            setDoctorVerificationLoading(true);
+            setDoctorVerificationError('');
+            try {
+                const result = await getDoctorApplicationStatus();
+                const activeUid = auth.currentUser?.uid || auth.currentUser?.email || null;
+                // Discard responses from a different account or session.
+                if (epoch !== authEpoch.current || (uid && activeUid !== uid)) {
+                    return null;
+                }
+                setDoctorVerificationStatus(result?.verificationStatus || null);
+                setDoctorVerificationError('');
+                doctorVerificationLoadedFor.current = uid;
+                return result;
+            } catch (error) {
+                if (epoch !== authEpoch.current) return null;
+                // The expected "no application" 404 means the account is
+                // not an applicant: fail-closed with no error UI.
+                if (isNoDoctorApplicationError(error)) {
+                    setDoctorVerificationStatus(null);
+                    setDoctorVerificationError('');
+                    doctorVerificationLoadedFor.current = uid;
+                    return null;
+                }
+                console.error('Error refreshing doctor verification status:', error);
+                setDoctorVerificationStatus(null);
+                setDoctorVerificationError(
+                    describeDoctorApplicationError(
+                        error,
+                        'We could not confirm your doctor verification status.'
+                    )
+                );
+                return null;
+            } finally {
+                setDoctorVerificationLoading(false);
+            }
+        })();
+
+        doctorVerificationRequest.current = request;
+        const settle = () => {
+            if (doctorVerificationRequest.current === request) doctorVerificationRequest.current = null;
+        };
+        request.then(settle, settle);
+        return request;
+    }, []);
+
+    /**
+     * When the backend role resolves to `Doctor`, fetch the verification
+     * status. For any other role, clear verification state so an unapproved
+     * doctor (including suspended) never sees doctor-only navigation or
+     * access.
+     */
+    useEffect(() => {
+        if (role === 'Doctor') {
+            const currentUser = auth.currentUser;
+            const uid = currentUser?.uid || currentUser?.email || null;
+            // Avoid a duplicate fetch when already checked for this account.
+            if (uid && doctorVerificationLoadedFor.current === uid) return;
+            refreshDoctorVerification();
+        } else {
+            setDoctorVerificationStatus(null);
+            setDoctorVerificationError('');
+            setDoctorVerificationLoading(false);
+            doctorVerificationLoadedFor.current = null;
+        }
+    }, [role, refreshDoctorVerification]);
+
+    /**
      * Restores (or continues) a backend session for a Firebase account.
      *
      * The Firebase identity is kept even when the backend is temporarily
@@ -501,6 +605,15 @@ const useFirebase = () => {
      */
     const authenticateFirebaseUser = useCallback(async (firebaseUser) => {
         const epoch = authEpoch.current;
+        const newUid = firebaseUser.uid;
+        // If the Firebase account changed, synchronously invalidate the
+        // previous account's profile and verification state before starting
+        // any async requests for the new account. Firebase does not always
+        // emit `null` between two authenticated accounts.
+        if (sessionForUid.current && sessionForUid.current !== newUid) {
+            clearProfileState();
+            sessionForUid.current = null;
+        }
         // The Firebase identity is valid as soon as Firebase reports it.
         setUser({ email: firebaseUser.email, displayName: firebaseUser.displayName });
 
@@ -940,6 +1053,11 @@ const useFirebase = () => {
         refreshProfile,
         // A named alias so a failed profile lookup has an obvious retry.
         retryProfile: refreshProfile,
+        // Doctor verification state (role `Doctor` only).
+        doctorVerificationStatus,
+        doctorVerificationLoading,
+        doctorVerificationError,
+        refreshDoctorVerification,
     };
 };
 

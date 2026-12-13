@@ -25,8 +25,12 @@ const mockAuthState = {
     profileLoaded: true,
     profileError: '',
     profileLoading: false,
+    doctorVerificationStatus: null,
+    doctorVerificationLoading: false,
+    doctorVerificationError: '',
     refreshProfile: jest.fn(),
     retryProfile: jest.fn(),
+    refreshDoctorVerification: jest.fn(),
     registerUser: jest.fn(),
     loginUser: jest.fn(),
     logout: jest.fn(),
@@ -117,6 +121,9 @@ const signOut = () => {
     mockAuthState.isLoading = false;
     mockAuthState.profileLoaded = true;
     mockAuthState.profileError = '';
+    mockAuthState.doctorVerificationStatus = null;
+    mockAuthState.doctorVerificationLoading = false;
+    mockAuthState.doctorVerificationError = '';
 };
 
 const signInAs = (role, overrides = {}) => {
@@ -128,6 +135,10 @@ const signInAs = (role, overrides = {}) => {
     mockAuthState.isLoading = false;
     mockAuthState.profileLoaded = true;
     mockAuthState.profileError = '';
+    // A Doctor account is approved unless the test overrides it.
+    mockAuthState.doctorVerificationStatus = role === 'Doctor' ? 'approved' : null;
+    mockAuthState.doctorVerificationLoading = false;
+    mockAuthState.doctorVerificationError = '';
     Object.assign(mockAuthState, overrides);
 };
 
@@ -220,11 +231,7 @@ describe('doctor dashboard route protection', () => {
     test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended'])(
         'refuses a Doctor whose application is %s',
         async (verificationStatus) => {
-            signInAs('Doctor');
-            getDoctorApplicationStatus.mockResolvedValue({
-                ...approvedApplication,
-                verificationStatus,
-            });
+            signInAs('Doctor', { doctorVerificationStatus: verificationStatus });
             window.history.pushState({}, '', '/doctor/dashboard');
 
             render(<App />);

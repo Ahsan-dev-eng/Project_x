@@ -37,6 +37,13 @@ const useAuth = () => {
         refreshProfile: auth.refreshProfile,
         // A named alias so a failed profile lookup has an obvious retry.
         retryProfile: auth.retryProfile,
+        // Doctor verification state, owned by the auth hook and fetched only
+        // when the backend role is `Doctor`. Shared by route guards and
+        // navigation so there is exactly one source of truth.
+        doctorVerificationStatus: auth.doctorVerificationStatus,
+        doctorVerificationLoading: auth.doctorVerificationLoading,
+        doctorVerificationError: auth.doctorVerificationError,
+        refreshDoctorVerification: auth.refreshDoctorVerification,
         registerUser: auth.registerUser,
         loginUser: auth.loginUser,
         logout: auth.logout,

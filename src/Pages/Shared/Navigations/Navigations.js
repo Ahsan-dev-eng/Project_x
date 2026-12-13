@@ -25,7 +25,7 @@ const navItems = [
 ];
 
 const Navigations = () => {
-    const { user, logout, role } = useAuth();
+    const { user, logout, role, doctorVerificationStatus } = useAuth();
     const { count } = useCart();
     const navigate = useNavigate();
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -74,15 +74,15 @@ const Navigations = () => {
     };
 
     /**
-     * The Doctor Dashboard is offered ONLY to a doctor account, so the
-     * navigation of an ordinary User and of an administrator stays exactly
-     * as it was. The role comes from the backend profile, never from a
-     * client-side flag.
+     * The Doctor Dashboard is offered ONLY to an APPROVED doctor account
+     * (backend role Doctor AND verification status approved), so an ordinary
+     * User, an administrator, a pending applicant and a suspended doctor never
+     * see the link. Both values come from the shared auth state.
      */
     const items = user?.email
         ? [
             ...navItems,
-            ...(role === 'Doctor'
+            ...(role === 'Doctor' && doctorVerificationStatus === 'approved'
                 ? [{ label: 'Doctor Dashboard', path: '/doctor/dashboard', icon: LocalHospital }]
                 : []),
             { label: 'Dashboard', path: '/dashboard', icon: Dashboard },

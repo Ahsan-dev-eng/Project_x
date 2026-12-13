@@ -13,13 +13,16 @@ jest.mock('react-router-dom', () => ({
     useNavigate: () => mockNavigate,
 }));
 
+const mockAuthState = {
+    user: { email: 'jane@example.com' },
+    role: 'User',
+    doctorVerificationStatus: null,
+    logout: (...args) => mockLogout(...args),
+};
+
 jest.mock('../../../Hooks/useAuth', () => ({
     __esModule: true,
-    default: () => ({
-        user: { email: 'jane@example.com' },
-        role: 'User',
-        logout: (...args) => mockLogout(...args),
-    }),
+    default: () => mockAuthState,
 }));
 
 jest.mock('../../../Context/CartProvider', () => ({
@@ -38,6 +41,9 @@ beforeEach(() => {
     mockNavigate.mockClear();
     mockLogout.mockClear();
     swal.fire.mockClear();
+    mockAuthState.user = { email: 'jane@example.com' };
+    mockAuthState.role = 'User';
+    mockAuthState.doctorVerificationStatus = null;
 });
 
 describe('Navigations logout', () => {
@@ -112,5 +118,36 @@ describe('Navigations logout', () => {
         expect(consoleError).toHaveBeenCalled();
 
         consoleError.mockRestore();
+    });
+});
+
+describe('Navigations doctor dashboard link gating', () => {
+    test('shows the Doctor Dashboard link for an approved doctor', () => {
+        mockAuthState.role = 'Doctor';
+        mockAuthState.doctorVerificationStatus = 'approved';
+
+        renderNavigations();
+
+        expect(screen.queryAllByText('Doctor Dashboard').length).toBeGreaterThan(0);
+    });
+
+    test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended', null])(
+        'hides the Doctor Dashboard link when the verification status is %s',
+        (verificationStatus) => {
+            mockAuthState.role = 'Doctor';
+            mockAuthState.doctorVerificationStatus = verificationStatus;
+
+            renderNavigations();
+
+            expect(screen.queryAllByText('Doctor Dashboard')).toHaveLength(0);
+        }
+    );
+
+    test('hides the Doctor Dashboard link for an ordinary User', () => {
+        mockAuthState.role = 'User';
+
+        renderNavigations();
+
+        expect(screen.queryAllByText('Doctor Dashboard')).toHaveLength(0);
     });
 });
