@@ -57,7 +57,7 @@ const Login = () => {
                 maxWidth: 'sm',
             }}
         >
-            <Typography variant="h4" sx={{ fontWeight: 800, color: 'primary.main', mb: 1 }}>
+            <Typography variant="h4" sx={{ color: 'primary.main', mb: 1 }}>
                 Welcome back
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3, textAlign: 'center' }}>

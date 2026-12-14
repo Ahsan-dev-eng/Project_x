@@ -26,6 +26,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import HomeIcon from '@mui/icons-material/Home';
 import SearchIcon from '@mui/icons-material/Search';
 import { useNavigate } from 'react-router-dom';
 import useAuth from '../../Hooks/useAuth';
@@ -160,6 +161,56 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                 aria-label="Dashboard navigation"
                 sx={{ px: 1.25, py: 2, flexGrow: 1, overflowY: 'auto' }}
             >
+                {/* The public homepage shortcut is offered on phones only.
+                    The desktop sidebar is permanently visible there, so the
+                    same destination is reached through the AppBar action
+                    instead of being listed a second time in the menu. */}
+                <ListItemButton
+                    key="home"
+                    selected={false}
+                    onClick={() => {
+                        navigate('/');
+                        setMobileOpen(false);
+                    }}
+                    aria-label="Home"
+                    sx={{
+                        display: { xs: 'block', md: 'none' },
+                        borderRadius: 1.5,
+                        mb: 0.5,
+                        minHeight: 44,
+                        px: 2,
+                        color: 'rgba(255, 255, 255, 0.76)',
+                        '&:hover': {
+                            bgcolor: colors.sidebarHover,
+                            color: 'common.white',
+                        },
+                        // A soft accent outline replaces the global brand
+                        // teal ring, which is not perceivable on the dark
+                        // sidebar background.
+                        '&.Mui-focusVisible': {
+                            outline: `2px solid ${colors.accentSoft}`,
+                            outlineOffset: 2,
+                        },
+                    }}
+                >
+                    <ListItemIcon
+                        sx={{
+                            minWidth: 40,
+                            mr: 1,
+                            justifyContent: 'center',
+                            color: 'inherit',
+                        }}
+                    >
+                        <HomeIcon />
+                    </ListItemIcon>
+                    <ListItemText
+                        primary="Home"
+                        primaryTypographyProps={{
+                            fontWeight: 500,
+                            color: 'inherit',
+                        }}
+                    />
+                </ListItemButton>
                 {menuItems.map((item) => {
                     const isActive = Boolean(item.active);
                     const Icon = item.icon;
@@ -349,6 +400,27 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                             >
                                 {accountInitials}
                             </Avatar>
+                        </IconButton>
+                    </Tooltip>
+
+                    {/* Desktop shortcut back to the public MediMart homepage.
+                        It is placed next to the Account action so it is always
+                        visible on `md`+ screens, and it is hidden on phones
+                        where the drawer carries the same destination. */}
+                    <Tooltip title="Home">
+                        <IconButton
+                            size="small"
+                            aria-label="Home"
+                            onClick={() => navigate('/')}
+                            sx={{
+                                display: { md: 'inline-flex', xs: 'none' },
+                                flexShrink: 0,
+                                p: 0.5,
+                                minWidth: 44,
+                                minHeight: 44,
+                            }}
+                        >
+                            <HomeIcon />
                         </IconButton>
                     </Tooltip>
                 </Toolbar>
