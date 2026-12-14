@@ -22,7 +22,7 @@ import api from '../../services/api';
 import endpoints from '../../services/endpoints';
 import MedicineInfo from '../Shared/MedicineInfo/MedicineInfo';
 import Navigations from '../Shared/Navigations/Navigations';
-import Footer from '../Shared/Footer/Footer';
+import MarketplaceFooter from '../Shared/Footer/MarketplaceFooter';
 import Chatbot from '../Home/Banner/Chatbot';
 import { useSearchParams } from 'react-router-dom';
 import { MEDICINE_CATEGORIES } from '../Shared/medicineCategories';
@@ -258,7 +258,7 @@ const Explore = () => {
                     </>
                 )}
             </Container>
-            <Footer />
+            <MarketplaceFooter />
             <Chatbot />
         </>
     );

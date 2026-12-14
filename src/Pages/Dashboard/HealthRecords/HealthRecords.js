@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, AlertTitle, Box, Button, CircularProgress, Typography } from '@mui/material';
 import { Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import DashboardLayout from '../../../components/layout/DashboardLayout';
-import Footer from '../../Shared/Footer/Footer';
+import MarketplaceFooter from '../../Shared/Footer/MarketplaceFooter';
 import useAuth from '../../../Hooks/useAuth';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import PersonIcon from '@mui/icons-material/Person';
@@ -306,7 +306,7 @@ const HealthRecords = () => {
                 <Route path="consultations" element={<ConsultationHistory />} />
                 <Route path="access" element={<AccessConsentManagement />} />
             </Routes>
-            <Footer />
+            <MarketplaceFooter />
         </DashboardLayout>
     );
 };

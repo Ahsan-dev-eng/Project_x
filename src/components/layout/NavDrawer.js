@@ -8,6 +8,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import LoginIcon from '@mui/icons-material/Login';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import { NavLink } from 'react-router-dom';
+import { colors } from '../../theme/tokens';
 
 /** Shared styling for drawer navigation entries. */
 export const drawerLinkSx = {
@@ -50,7 +51,19 @@ const NavDrawer = ({ items, user, cartCount, onClose, onLogout }) => (
                     </Typography>
                 </Box>
             </Stack>
-            <IconButton onClick={onClose} aria-label="close navigation" sx={{ color: 'inherit' }}>
+            <IconButton
+                onClick={onClose}
+                aria-label="close navigation"
+                sx={{
+                    color: 'inherit',
+                    // The global brand-teal focus ring is not perceivable on the
+                    // dark drawer header, so keyboard focus uses the soft accent.
+                    '&.Mui-focusVisible': {
+                        outline: `2px solid ${colors.accentSoft}`,
+                        outlineOffset: 2,
+                    },
+                }}
+            >
                 <CloseIcon />
             </IconButton>
         </Stack>

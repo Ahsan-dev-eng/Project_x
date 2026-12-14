@@ -44,7 +44,7 @@ import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import useAuth from '../../../../Hooks/useAuth';
-import Footer from '../../../Shared/Footer/Footer';
+import MarketplaceFooter from '../../../Shared/Footer/MarketplaceFooter';
 import swal from '../../../../services/notification';
 import { Navigate } from 'react-router-dom';
 import AvailabilityPill from '../../../../components/ui/AvailabilityPill';
@@ -385,7 +385,7 @@ const ManageOrders = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
                     <CircularProgress color="primary" size={60} />
                 </Box>
-                <Footer />
+                <MarketplaceFooter />
             </>
         );
     }
@@ -411,7 +411,7 @@ const ManageOrders = () => {
                         {error}
                     </Alert>
                 </Container>
-                <Footer />
+                <MarketplaceFooter />
             </>
         );
     }

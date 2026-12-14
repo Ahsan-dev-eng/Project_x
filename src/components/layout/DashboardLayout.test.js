@@ -126,7 +126,7 @@ describe('DashboardLayout navigation shell', () => {
 });
 
 describe('DashboardLayout header', () => {
-    test('uses the existing medicine search and catalogue destinations', () => {
+    test('uses the existing medicine search destination', () => {
         renderLayout();
 
         const search = screen.getByRole('search', { name: 'Medicine search', hidden: true });
@@ -135,9 +135,6 @@ describe('DashboardLayout header', () => {
         });
         fireEvent.submit(search);
         expect(screen.getByTestId('location')).toHaveTextContent('/search/paracetamol%20500');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Open medicine search' }));
-        expect(screen.getByTestId('location')).toHaveTextContent('/explore');
     });
 
     test('describes notification behavior without presenting unread items', async () => {

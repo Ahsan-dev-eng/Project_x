@@ -61,7 +61,7 @@ jest.mock('./AccessConsentManagement', () => ({
     __esModule: true,
     default: () => <div>Access and consent</div>,
 }));
-jest.mock('../../Shared/Footer/Footer', () => ({
+jest.mock('../../Shared/Footer/MarketplaceFooter', () => ({
     __esModule: true,
     default: () => <div>Footer</div>,
 }));

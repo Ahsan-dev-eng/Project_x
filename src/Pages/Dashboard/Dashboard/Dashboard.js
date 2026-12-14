@@ -23,7 +23,7 @@ import Review from '../Review/Review';
 import { adminRouteConfigs } from '../adminRouteConfigs';
 import useAuth from '../../../Hooks/useAuth';
 import swal from '../../../services/notification';
-import Footer from '../../Shared/Footer/Footer';
+import MarketplaceFooter from '../../Shared/Footer/MarketplaceFooter';
 import MyAppointment from '../MyAppointment/MyAppointment';
 import DashboardLayout from '../../../components/layout/DashboardLayout';
 import OrderSummary from '../../../components/dashboard/OrderSummary';
@@ -427,7 +427,7 @@ const Dashboard = () => {
                     <Route key={config.path} path={config.path} element={config.element} />
                 ))}
             </Routes>
-            <Footer />
+            <MarketplaceFooter />
         </DashboardLayout>
     );
 };

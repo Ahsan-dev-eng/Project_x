@@ -22,13 +22,21 @@ const MobileBottomNav = () => {
     const location = useLocation();
 
     /**
-     * The bar keeps the SAME number of entries for every signed-in account so
-     * it never overflows a narrow phone screen.
+     * The bar keeps a fixed, compact number of entries for every signed-in
+     * account so it never overflows a narrow phone screen.
      *
      * For a doctor the User-only "Records" tab is replaced by the Doctor
      * Dashboard tab. The patient's own health records stay reachable through
      * the "Dashboard" tab, which opens the ordinary User dashboard.
+     *
+     * An APPROVED doctor already has the Doctor Dashboard tab, so the generic
+     * "Dashboard" tab is omitted for that account: it would only lead back to
+     * the Doctor Dashboard. A doctor whose application is not approved keeps
+     * the generic tab, because that dashboard still shows the application
+     * status.
      */
+    const isApprovedDoctor = role === 'Doctor' && doctorVerificationStatus === 'approved';
+
     const items = [
         { label: 'Home', path: '/home', icon: Home },
         { label: 'Explore', path: '/explore', icon: Search },
@@ -36,10 +44,10 @@ const MobileBottomNav = () => {
         { label: 'Doctors', path: '/doctors', icon: MedicalServices },
         ...(user?.email
             ? [
-                ...(role === 'Doctor' && doctorVerificationStatus === 'approved'
+                ...(isApprovedDoctor
                     ? [{ label: 'Doctor', path: '/doctor/dashboard', icon: LocalHospital }]
                     : [{ label: 'Records', path: '/dashboard/records', icon: Description }]),
-                { label: 'Dashboard', path: '/dashboard', icon: Dashboard },
+                ...(!isApprovedDoctor ? [{ label: 'Dashboard', path: '/dashboard', icon: Dashboard }] : []),
             ]
             : [{ label: 'Login', path: '/login', icon: PersonOutline }]),
     ];

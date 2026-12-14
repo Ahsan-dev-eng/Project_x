@@ -6,7 +6,7 @@ import {
     doctorNavigationItems,
     isNavigationItemActive,
 } from '../../../components/layout/dashboardNavigation';
-import Footer from '../../Shared/Footer/Footer';
+import MarketplaceFooter from '../../Shared/Footer/MarketplaceFooter';
 import useAuth from '../../../Hooks/useAuth';
 import swal from '../../../services/notification';
 import DoctorDashboardHome from './DoctorDashboardHome';
@@ -107,7 +107,7 @@ const DoctorDashboard = () => {
                 {/* The consent aware patient records of one patient. */}
                 <Route path="patients/:patientId/records" element={<DoctorPatientRecords />} />
             </Routes>
-            <Footer />
+            <MarketplaceFooter />
         </DashboardLayout>
     );
 };

@@ -11,7 +11,7 @@ jest.mock('../../services/api', () => ({
 }));
 
 jest.mock('../Shared/Navigations/Navigations', () => () => <nav>Public navigation</nav>);
-jest.mock('../Shared/Footer/Footer', () => () => <footer>Footer</footer>);
+jest.mock('../Shared/Footer/MarketplaceFooter', () => () => <footer>Footer</footer>);
 jest.mock('../Home/Banner/Chatbot', () => () => null);
 jest.mock('../Shared/MedicineInfo/MedicineInfo', () => ({ medicineInfo }) => (
     <article>{medicineInfo.medicine_name}</article>

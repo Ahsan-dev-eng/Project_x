@@ -44,7 +44,7 @@ import endpoints from '../../services/endpoints';
 import { useCart } from '../../Context/CartProvider';
 import useAuth from '../../Hooks/useAuth';
 import Navigations from '../Shared/Navigations/Navigations';
-import Footer from '../Shared/Footer/Footer';
+import MarketplaceFooter from '../Shared/Footer/MarketplaceFooter';
 import Chatbot from '../Home/Banner/Chatbot';
 import { changeCartQuantity } from '../../services/cart';
 import {
@@ -334,7 +334,7 @@ const Purchase = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', bgcolor: '#f5f5f5' }}>
                     <CircularProgress color="primary" />
                 </Box>
-                <Footer />
+                <MarketplaceFooter />
             </>
         );
     }
@@ -350,7 +350,7 @@ const Purchase = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
                     <CircularProgress color="primary" />
                 </Box>
-                <Footer />
+                <MarketplaceFooter />
             </>
         );
     }
@@ -371,7 +371,7 @@ const Purchase = () => {
                         Back to Medicines
                     </Button>
                 </Container>
-                <Footer />
+                <MarketplaceFooter />
             </>
         );
     }
@@ -692,7 +692,7 @@ const Purchase = () => {
                     </Grid>
                 )}
             </Container>
-            <Footer />
+            <MarketplaceFooter />
             <Chatbot />
         </>
     );

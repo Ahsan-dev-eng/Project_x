@@ -85,7 +85,7 @@ jest.mock('../Shared/Navigations/Navigations', () => ({
     default: () => <div data-testid="navigations" />,
 }));
 
-jest.mock('../Shared/Footer/Footer', () => ({
+jest.mock('../Shared/Footer/MarketplaceFooter', () => ({
     __esModule: true,
     default: () => <div data-testid="footer" />,
 }));

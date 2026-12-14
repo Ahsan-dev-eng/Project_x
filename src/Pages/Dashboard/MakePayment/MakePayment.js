@@ -17,7 +17,6 @@ import swal from '../../../services/notification';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import useAuth from '../../../Hooks/useAuth';
-import Footer from '../../Shared/Footer/Footer';
 import api from '../../../services/api';
 import endpoints from '../../../services/endpoints';
 import { payForOrder } from '../../../services/payments';
@@ -467,7 +466,6 @@ const Orders = () => {
                         Make Payment
                     </Button>
                 </Box>
-                <Footer />
             </Container>
         );
     }
@@ -674,7 +672,6 @@ const Orders = () => {
                     </Grid>
                 )}
             </Container>
-            <Footer />
         </>
     );
 };

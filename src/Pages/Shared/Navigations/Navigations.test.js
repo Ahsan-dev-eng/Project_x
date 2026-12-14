@@ -131,6 +131,17 @@ describe('Navigations doctor dashboard link gating', () => {
         expect(screen.queryAllByText('Doctor Dashboard').length).toBeGreaterThan(0);
     });
 
+    test('an approved doctor never sees the generic Dashboard link', () => {
+        mockAuthState.role = 'Doctor';
+        mockAuthState.doctorVerificationStatus = 'approved';
+
+        renderNavigations();
+
+        // The Doctor Dashboard already opens the dashboard area, so the
+        // generic entry would only duplicate it.
+        expect(screen.queryAllByText('Dashboard')).toHaveLength(0);
+    });
+
     test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended', null])(
         'hides the Doctor Dashboard link when the verification status is %s',
         (verificationStatus) => {
@@ -143,11 +154,33 @@ describe('Navigations doctor dashboard link gating', () => {
         }
     );
 
+    test.each(['pending', 'under-review', 'requires-changes', 'rejected', 'suspended', null])(
+        'keeps the generic Dashboard link when the verification status is %s',
+        (verificationStatus) => {
+            mockAuthState.role = 'Doctor';
+            mockAuthState.doctorVerificationStatus = verificationStatus;
+
+            renderNavigations();
+
+            // An unapproved doctor still reaches the application status
+            // through the ordinary dashboard, so that link is preserved.
+            expect(screen.queryAllByText('Dashboard').length).toBeGreaterThan(0);
+        }
+    );
+
     test('hides the Doctor Dashboard link for an ordinary User', () => {
         mockAuthState.role = 'User';
 
         renderNavigations();
 
         expect(screen.queryAllByText('Doctor Dashboard')).toHaveLength(0);
+    });
+
+    test('keeps the generic Dashboard link for an ordinary User', () => {
+        mockAuthState.role = 'User';
+
+        renderNavigations();
+
+        expect(screen.queryAllByText('Dashboard').length).toBeGreaterThan(0);
     });
 });

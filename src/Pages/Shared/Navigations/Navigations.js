@@ -79,13 +79,20 @@ const Navigations = () => {
      * User, an administrator, a pending applicant and a suspended doctor never
      * see the link. Both values come from the shared auth state.
      */
+    const isApprovedDoctor = role === 'Doctor' && doctorVerificationStatus === 'approved';
+
     const items = user?.email
         ? [
             ...navItems,
-            ...(role === 'Doctor' && doctorVerificationStatus === 'approved'
+            ...(isApprovedDoctor
                 ? [{ label: 'Doctor Dashboard', path: '/doctor/dashboard', icon: LocalHospital }]
                 : []),
-            { label: 'Dashboard', path: '/dashboard', icon: Dashboard },
+            // An approved doctor reaches the Doctor Dashboard through the link
+            // above, so the generic Dashboard entry would only duplicate it.
+            // Every other account keeps the generic entry, including a doctor
+            // whose application is not approved, because that dashboard still
+            // shows the application status.
+            ...(!isApprovedDoctor ? [{ label: 'Dashboard', path: '/dashboard', icon: Dashboard }] : []),
         ]
         : navItems;
 
@@ -144,23 +151,30 @@ const Navigations = () => {
                             </Button>
                         </Box>
 
-                        {/* Account actions stay in the compact header row. */}
-                        <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0 }}>
-                            {user?.email ? (
+                        {/* Signed-out visitors keep the login/register pair in the
+                            compact header row, exactly where it has always been. */}
+                        {!user?.email && (
+                            <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0 }}>
+                                <Button component={NavLink} to="/login" sx={{ color: 'text.primary', fontWeight: 600 }}>
+                                    Log in
+                                </Button>
+                                <Button component={NavLink} to="/register" variant="contained">
+                                    Create account
+                                </Button>
+                            </Stack>
+                        )}
+
+                        {/* Signed-in visitors get Log out pinned to the far-right edge
+                            of the bar. `margin-left: auto` absorbs the spare width so
+                            the action stays right-aligned without crowding the search
+                            form or the logo. */}
+                        {user?.email && (
+                            <Box sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0, ml: 'auto' }}>
                                 <Button onClick={handleLogout} sx={{ color: 'text.primary', fontWeight: 600 }}>
                                     Log out
                                 </Button>
-                            ) : (
-                                <>
-                                    <Button component={NavLink} to="/login" sx={{ color: 'text.primary', fontWeight: 600 }}>
-                                        Log in
-                                    </Button>
-                                    <Button component={NavLink} to="/register" variant="contained">
-                                        Create account
-                                    </Button>
-                                </>
-                            )}
-                        </Stack>
+                            </Box>
+                        )}
 
                         {/* Mobile menu trigger */}
                         <IconButton

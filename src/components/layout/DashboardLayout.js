@@ -143,6 +143,13 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                         display: { xs: 'none', md: 'inline-flex' },
                         color: 'common.white',
                         '&:hover': { bgcolor: colors.sidebarHover },
+                        // The global focus ring uses the brand teal, which is too
+                        // close to the dark sidebar to be perceivable. A soft
+                        // accent outline keeps keyboard focus visible here.
+                        '&.Mui-focusVisible': {
+                            outline: `2px solid ${colors.accentSoft}`,
+                            outlineOffset: 2,
+                        },
                     }}
                 >
                     {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
@@ -177,6 +184,13 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                                 '&:hover': {
                                     bgcolor: colors.sidebarHover,
                                     color: 'common.white',
+                                },
+                                // A soft accent outline replaces the global brand
+                                // teal ring, which is not perceivable on the dark
+                                // sidebar background.
+                                '&.Mui-focusVisible': {
+                                    outline: `2px solid ${colors.accentSoft}`,
+                                    outlineOffset: 2,
                                 },
                                 '&.Mui-selected': {
                                     bgcolor: colors.sidebarActive,
@@ -304,19 +318,6 @@ const DashboardLayout = ({ menuItems, onNavigate, title = 'Dashboard', children 
                             }}
                         />
                     </Box>
-
-                    {/* Small screens use the existing catalogue search instead of
-                        squeezing a second, non-functional input into the header. */}
-                    <Tooltip title="Search medicines">
-                        <IconButton
-                            size="small"
-                            aria-label="Open medicine search"
-                            onClick={() => navigate('/explore')}
-                            sx={{ display: { xs: 'inline-flex', md: 'none' }, flexShrink: 0 }}
-                        >
-                            <SearchIcon />
-                        </IconButton>
-                    </Tooltip>
 
                     <Tooltip title="Notifications">
                         <IconButton

@@ -15,8 +15,8 @@ jest.mock('../../Shared/Navigations/Navigations', () => () => <nav>Public naviga
 jest.mock('../Banner/Chatbot', () => () => null);
 jest.mock('../Utilities/Utilities', () => () => <section>Research section</section>);
 jest.mock('../Review/Reviews', () => () => <section>Reviews section</section>);
-jest.mock('../../Shared/Footer/Footer', () => ({ marketplace }) => (
-    <footer>{marketplace ? 'Marketplace footer' : 'Default footer'}</footer>
+jest.mock('../../Shared/Footer/MarketplaceFooter', () => () => (
+    <footer>Marketplace footer</footer>
 ));
 jest.mock('../../Shared/MedicineInfo/MedicineInfo', () => ({ medicineInfo }) => (
     <article data-testid="medicine-card">{medicineInfo.medicine_name}</article>

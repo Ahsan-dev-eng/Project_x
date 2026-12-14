@@ -99,7 +99,7 @@ jest.mock('../AdminPanel/ManageDoctors/ManageDoctorDetails', () => ({
     __esModule: true,
     default: () => <div>Manage doctor details</div>,
 }));
-jest.mock('../../Shared/Footer/Footer', () => ({
+jest.mock('../../Shared/Footer/MarketplaceFooter', () => ({
     __esModule: true,
     default: () => <div>Footer</div>,
 }));

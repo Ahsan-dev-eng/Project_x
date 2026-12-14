@@ -34,7 +34,7 @@ jest.mock('../../../../services/notification', () => ({
     swal: { fire: jest.fn() },
 }));
 
-jest.mock('../../../Shared/Footer/Footer', () => ({
+jest.mock('../../../Shared/Footer/MarketplaceFooter', () => ({
     __esModule: true,
     default: () => null,
 }));

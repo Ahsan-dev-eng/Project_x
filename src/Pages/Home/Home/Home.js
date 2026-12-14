@@ -1,6 +1,6 @@
 import { Box } from '@mui/system';
 
-import Footer from '../../Shared/Footer/Footer';
+import MarketplaceFooter from '../../Shared/Footer/MarketplaceFooter';
 import Navigations from '../../Shared/Navigations/Navigations';
 import Chatbot from '../Banner/Chatbot';
 import DoctorDiscovery from '../DoctorDiscovery';
@@ -23,7 +23,7 @@ const Home = () => {
                 <Reviews />
             </Box>
             <Chatbot />
-            <Footer marketplace />
+            <MarketplaceFooter />
         </Box>
     );
 };

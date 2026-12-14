@@ -37,7 +37,6 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import CreditCard from '@mui/icons-material/CreditCard';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import Footer from '../../Shared/Footer/Footer';
 import swal from '../../../services/notification';
 import { payForOrder } from '../../../services/payments';
 import AvailabilityPill from '../../../components/ui/AvailabilityPill';
@@ -316,7 +315,6 @@ const MyOrders = () => {
                         Make Payment
                     </Button>
                 </Box>
-                <Footer />
             </Container>
         );
     }
@@ -576,7 +574,6 @@ const MyOrders = () => {
                 onClose={() => setDetailOpen(false)}
                 onRetry={() => loadOrderDetail(detailOrder)}
             />
-            <Footer />
         </>
     );
 };
