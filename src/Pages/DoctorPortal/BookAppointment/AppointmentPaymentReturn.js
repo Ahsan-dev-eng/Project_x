@@ -2,14 +2,17 @@
  * ============================================================================
  *  Patient - Stripe Checkout return
  * ============================================================================
- *  Stripe returns the patient to a FIXED success/cancel URL that is
- *  configured on the server, so the return URL carries no appointment id of
- *  its own. The appointment of the return is therefore remembered in the
- *  browser for the moment between the redirect and the return.
+ *  Stripe returns the patient to the configured success/cancel URL. That URL
+ *  now carries the appointment id as a query parameter, so the return page can
+ *  identify the appointment even when the browser storage did not survive the
+ *  external Stripe redirect. The remembered pending appointment is the
+ *  FALLBACK for a checkout that was started before the query parameter
+ *  existed.
  *
  *  WHAT THIS PAGE DOES
  *  -------------------
- *  - It reads the appointment id from the browser (NEVER from the URL).
+ *  - It reads the appointment id from the URL query parameter and falls back to
+ *    the remembered pending appointment.
  *  - It asks the BACKEND for the real appointment and payment status.
  *  - It shows "paid" and "confirmed" ONLY when the backend reports them.
  *  - It never assumes a payment just because the patient came back.
@@ -17,14 +20,15 @@
  *  WHAT THIS PAGE NEVER DOES
  *  --------------------------
  *  - It never marks an appointment as paid or cancelled on its own.
- *  - It never trusts an identifier from the URL as proof of ownership. The
- *    backend enforces the ownership of every appointment request.
+ *  - It never trusts an identifier from the URL as proof of ownership or of a
+ *    payment. The backend enforces the ownership of every appointment request,
+ *    and the Stripe webhook is the only source of a successful payment.
  *  - It never cancels the reservation on a Stripe cancellation - the
  *    reservation is released by the backend, or it simply expires.
  * ============================================================================
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import {
     Alert,
     AlertTitle,
@@ -64,6 +68,7 @@ import {
  */
 const AppointmentPaymentReturn = ({ outcome }) => {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const isSuccess = outcome === 'success';
 
     const [appointment, setAppointment] = useState(null);
@@ -71,12 +76,49 @@ const AppointmentPaymentReturn = ({ outcome }) => {
     const [error, setError] = useState('');
 
     /**
+     * The appointment id carried by the Stripe success URL.
+     *
+     * It is the PRIMARY source: it survives the external Stripe redirect even
+     * when the browser storage did not.
+     */
+    const appointmentIdFromUrl = (searchParams.get('appointmentId') || '').trim();
+
+    /**
+     * Forgets the remembered pending appointment.
+     *
+     * The record is only dropped when it is no longer needed:
+     *   - the URL carried the id, so the record is redundant, or
+     *   - the payment reached a final state, so no further status check is
+     *     expected.
+     *
+     * While the payment is still being processed AND the id only exists in
+     * the browser, the record is kept, so a refresh can still find the
+     * appointment.
+     *
+     * @param {string} resolvedId the id the lookup actually used
+     * @param {string} paymentStatus the payment status the backend reported
+     */
+    const settlePendingAppointment = useCallback((resolvedId, paymentStatus) => {
+        const redundant = Boolean(appointmentIdFromUrl)
+            && appointmentIdFromUrl === resolvedId;
+        const final = Boolean(paymentStatus) && paymentStatus !== 'pending';
+        if (redundant || final) {
+            forgetPendingAppointment();
+        }
+    }, [appointmentIdFromUrl]);
+
+    /**
      * Reads the REAL status of the appointment from the backend.
      */
     const loadStatus = useCallback(async () => {
         const pending = readPendingAppointment();
-        if (!pending?.appointmentId) {
+        const storedId = (pending?.appointmentId || '').trim();
+        // The URL wins, the remembered pending appointment is the fallback.
+        const resolvedId = appointmentIdFromUrl || storedId;
+
+        if (!resolvedId) {
             setLoading(false);
+            setAppointment(null);
             setError(
                 'We could not identify the appointment of this payment. Please open your appointment list to see its current status.'
             );
@@ -86,24 +128,20 @@ const AppointmentPaymentReturn = ({ outcome }) => {
         setLoading(true);
         setError('');
         try {
-            const result = await fetchAppointmentById(pending.appointmentId);
+            const result = await fetchAppointmentById(resolvedId);
             setAppointment(result);
+            settlePendingAppointment(resolvedId, result?.paymentStatus);
         } catch (requestError) {
             setAppointment(null);
             setError(describeAppointmentError(requestError));
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [appointmentIdFromUrl, settlePendingAppointment]);
 
     useEffect(() => {
         loadStatus();
     }, [loadStatus]);
-
-    // The pending record has served its purpose once the status was read.
-    useEffect(() => {
-        forgetPendingAppointment();
-    }, []);
 
     /**
      * The message of the successful return.
@@ -167,6 +205,22 @@ const AppointmentPaymentReturn = ({ outcome }) => {
 
     const message = isSuccess ? successMessage() : null;
 
+    /**
+     * The headline of the page.
+     *
+     * A return from Stripe is NOT a confirmation: the wording only claims a
+     * received payment once the backend reported it.
+     */
+    const headline = () => {
+        if (!isSuccess) return 'Checkout cancelled';
+        if (loading) return 'Checking your payment…';
+        if (error) return 'Payment status unavailable';
+        if (appointment?.paymentStatus === 'paid') return 'Payment received';
+        if (appointment?.paymentStatus === 'pending') return 'Payment is being processed';
+        if (appointment?.paymentStatus === 'failed') return 'The payment was not completed';
+        return 'Payment status unavailable';
+    };
+
     return (
         <>
             <Navigations />
@@ -176,7 +230,7 @@ const AppointmentPaymentReturn = ({ outcome }) => {
                         <Stack alignItems="center" spacing={1} sx={{ mb: 3, textAlign: 'center' }}>
                             <EventAvailableIcon color="primary" sx={{ fontSize: 48 }} />
                             <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                                {isSuccess ? 'Payment received' : 'Checkout cancelled'}
+                                {headline()}
                             </Typography>
                         </Stack>
 

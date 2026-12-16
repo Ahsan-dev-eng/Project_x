@@ -8,6 +8,8 @@
 import api from './api';
 import endpoints from './endpoints';
 import {
+    appointmentPaymentLabel,
+    appointmentPaymentTone,
     buildBookingRequest,
     cancelAppointment,
     createAppointment,
@@ -238,6 +240,32 @@ describe('appointment status reads', () => {
 
         expect(api.get).toHaveBeenCalledWith('/appointments/patient@example.com');
         expect(result).toHaveLength(1);
+    });
+});
+
+describe('the appointment payment labels', () => {
+    test('names every payment state the backend can store', () => {
+        expect(appointmentPaymentLabel('pending')).toBe('Payment pending');
+        expect(appointmentPaymentLabel('paid')).toBe('Paid');
+        expect(appointmentPaymentLabel('failed')).toBe('Payment failed');
+        expect(appointmentPaymentLabel('refunded')).toBe('Refunded');
+        expect(appointmentPaymentLabel('refund_pending')).toBe('Refund pending');
+    });
+
+    test('never calls an unknown payment state paid', () => {
+        expect(appointmentPaymentLabel(null)).toBe('Unknown payment status');
+        expect(appointmentPaymentLabel(undefined)).toBe('Unknown payment status');
+        expect(appointmentPaymentLabel('')).toBe('Unknown payment status');
+        expect(appointmentPaymentLabel('something-else')).toBe('Unknown payment status');
+    });
+
+    test('colours the payment state', () => {
+        expect(appointmentPaymentTone('pending')).toBe('warning');
+        expect(appointmentPaymentTone('paid')).toBe('success');
+        expect(appointmentPaymentTone('failed')).toBe('error');
+        expect(appointmentPaymentTone('refunded')).toBe('default');
+        expect(appointmentPaymentTone('refund_pending')).toBe('warning');
+        expect(appointmentPaymentTone(null)).toBe('default');
     });
 });
 

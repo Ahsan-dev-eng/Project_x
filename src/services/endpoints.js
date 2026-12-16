@@ -31,6 +31,14 @@ export const endpoints = {
     // Phase 5.4 - the ONLY way a cash-on-delivery order becomes paid.
     // It changes the payment state and nothing else.
     orderMarkCodPaid: (id) => `/orders/${id}/mark-cod-paid`,
+    // Medicine order invoices. The metadata and the PDF are both guarded by
+    // the ownership of the order, so they are read through the authenticated
+    // API client and never from a public storage URL.
+    orderInvoice: (id) => `/orders/invoice/${encodeURIComponent(id)}`,
+    orderInvoiceDownload: (id) => `/orders/invoice/${encodeURIComponent(id)}/download`,
+    // ADMIN ONLY - the backend regenerates a failed invoice. It is never
+    // offered to a patient, so the My Orders page never calls it.
+    adminOrderInvoiceRetry: (id) => `/admin/order-invoices/${encodeURIComponent(id)}/retry`,
 
     // Payments
     payments: '/payments',
@@ -40,6 +48,9 @@ export const endpoints = {
     appointmentsByUser: (email) => `/appointments/${email}`,
     appointmentById: (id) => `/appointments/${id}`,
     appointmentPayment: (id) => `/appointments/${id}/pay`,
+    appointmentInvoice: (id) => `/appointments/invoice/${encodeURIComponent(id)}`,
+    appointmentInvoiceDownload: (id) =>
+        `/appointments/invoice/${encodeURIComponent(id)}/download`,
     // Phase 5.2 - patient booking.
     // The doctor must be APPROVED; the backend answers 404
     // `appointment/doctor-not-available` for anybody else.
@@ -64,6 +75,11 @@ export const endpoints = {
 
     // Doctor dashboard (Phase 2 - backend Phase 1)
     doctorProfile: '/doctor/profile',
+    // Phase 1 - the profile photograph of the authenticated doctor. The
+    // doctor is resolved from the verified token, so there is NO doctor id in
+    // the path. The bucket behind it is PUBLIC and is separate from the
+    // private health-records bucket.
+    doctorProfileImage: '/doctor/profile/image',
     doctorDashboardOverview: '/doctor/dashboard/overview',
 
     // Doctor dashboard (Phase 2 - backend Phase 2)

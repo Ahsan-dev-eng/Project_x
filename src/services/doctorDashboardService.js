@@ -33,16 +33,76 @@
  */
 import api, { getApiErrorMessage } from './api';
 import endpoints from './endpoints';
+import {
+    DOCTOR_PROFILE_IMAGE_ACCEPTED_TYPES,
+    DOCTOR_PROFILE_IMAGE_FIELD_NAME,
+    DOCTOR_PROFILE_IMAGE_MAX_SIZE_BYTES,
+} from '../validation/schemas';
 
 /**
- * The appointment statuses the application ACTUALLY writes.
+ * The profile photograph rules, re-exported from the shared validation module
+ * so the service and the uploader always agree with the backend.
+ */
+export const PROFILE_IMAGE_FIELD_NAME = DOCTOR_PROFILE_IMAGE_FIELD_NAME;
+export const PROFILE_IMAGE_ACCEPTED_TYPES = DOCTOR_PROFILE_IMAGE_ACCEPTED_TYPES;
+export const PROFILE_IMAGE_MAX_SIZE_BYTES = DOCTOR_PROFILE_IMAGE_MAX_SIZE_BYTES;
+
+/**
+ * The LEGACY appointment statuses the backend stores in the `status` field.
  *
- * This mirrors the backend's `APPOINTMENT_STATUSES` exactly. `Paid` is the
- * PAYMENT state written by `PUT /appointments/:id/pay` - it is NOT a
- * confirmation. There is no `Confirmed`, `Completed` or `Cancelled` value
- * anywhere in the backend, so the frontend must never offer one.
+ * This mirrors the backend's `APPOINTMENT_STATUSES` exactly and it drives the
+ * server-side `Pending`/`Paid` filter ONLY. `Paid` is the PAYMENT state
+ * written by `PUT /appointments/:id/pay` - it is NOT a confirmation.
+ *
+ * The CANONICAL booking lifecycle lives in a different field
+ * (`appointmentStatus`) and is never mixed with this one.
  */
 export const DOCTOR_APPOINTMENT_STATUSES = ['Pending', 'Paid'];
+
+/**
+ * The visible label of every canonical booking lifecycle state.
+ *
+ * The backend reports the lifecycle of an appointment in `appointmentStatus`:
+ * `Reserved`, `Confirmed`, `Completed`, `Cancelled` or `Expired`. The doctor
+ * dashboard reads `Reserved` as "Pending" and `Confirmed` as "Booked"; every
+ * other state keeps its own name.
+ */
+export const DOCTOR_BOOKING_STATUS_LABELS = {
+    Reserved: 'Pending',
+    Confirmed: 'Booked',
+    Completed: 'Completed',
+    Cancelled: 'Cancelled',
+    Expired: 'Expired',
+};
+
+/**
+ * The label used when the backend reports no canonical booking status.
+ *
+ * A legacy appointment has NO `appointmentStatus`, so the dashboard must not
+ * claim that it is Booked - and it must never fall back to the legacy
+ * `status`, whose `Paid` value is a PAYMENT state and not a confirmation.
+ */
+export const DOCTOR_BOOKING_STATUS_UNKNOWN_LABEL = 'Unknown';
+
+/**
+ * Maps the canonical booking lifecycle of an appointment to its visible
+ * label.
+ *
+ * The mapping reads `appointmentStatus` and NOTHING else: the legacy `status`
+ * and the `paymentStatus` are never consulted, so a legacy appointment can
+ * never be presented as Booked and a paid appointment can never be presented
+ * as Booked either.
+ *
+ * @param {string|null} appointmentStatus the canonical booking status
+ * @returns {string} the visible booking label
+ */
+export const mapBookingStatusLabel = (appointmentStatus) => {
+    if (!appointmentStatus) return DOCTOR_BOOKING_STATUS_UNKNOWN_LABEL;
+    return (
+        DOCTOR_BOOKING_STATUS_LABELS[appointmentStatus] ||
+        DOCTOR_BOOKING_STATUS_UNKNOWN_LABEL
+    );
+};
 
 /**
  * The sort orders the doctor appointment list accepts.
@@ -196,6 +256,150 @@ export const fetchDoctorProfile = async () => {
     return normaliseProfile(data);
 };
 
+/* -------------------------------------------------------------------------
+ * Doctor profile management (Phase 1 - backend Phase 1)
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The EXACT nine fields a doctor may change on their own professional
+ * profile.
+ *
+ * The backend refuses every other field, so the serializer never forwards
+ * anything outside this list. The verification state, the licence number, the
+ * account linkage, the photograph and the availability schedule are NOT part
+ * of it.
+ */
+export const DOCTOR_PROFILE_UPDATE_FIELDS = [
+    'name',
+    'qualifications',
+    'specializations',
+    'contact',
+    'hospital',
+    'location',
+    'department',
+    'experience',
+    'consultation_fee',
+];
+
+/**
+ * The permitted fields that travel as a NUMBER instead of as text.
+ */
+const PROFILE_NUMERIC_FIELDS = ['experience', 'consultation_fee'];
+
+/**
+ * Turns a value into the comparable text used to detect a change.
+ *
+ * A numeric value and its text form compare EQUAL, so `45` and `'45.00'` are
+ * the same value and the field is therefore never sent again.
+ *
+ * @param {*} value the raw value
+ * @returns {string} the comparable text
+ */
+const toComparableText = (value) => {
+    if (value === undefined || value === null) return '';
+    const text = String(value).trim();
+    if (text === '') return '';
+    if (/^-?\d+(\.\d+)?$/.test(text)) return String(Number(text));
+    return text;
+};
+
+/**
+ * Builds the body of `PUT /doctor/profile`.
+ *
+ * ONLY the fields the doctor actually changed are sent, so a field that was
+ * not touched can never be cleared by accident. Every key outside
+ * `DOCTOR_PROFILE_UPDATE_FIELDS` is dropped, so the verification state, the
+ * licence number, the account linkage, the photograph and the availability
+ * schedule can never be submitted.
+ *
+ * @param {object} values the form values
+ * @param {object} [original] the profile the form was opened with
+ * @returns {object} the request body
+ */
+export const toProfileUpdatePayload = (values = {}, original = {}) => {
+    const payload = {};
+
+    DOCTOR_PROFILE_UPDATE_FIELDS.forEach((field) => {
+        if (!Object.prototype.hasOwnProperty.call(values, field)) return;
+
+        const next = toComparableText(values[field]);
+        const previous = toComparableText(original[field]);
+
+        // An untouched field is never sent.
+        if (next === previous) return;
+
+        // A NUMERIC field cannot be emptied, so it is simply left alone.
+        if (next === '' && PROFILE_NUMERIC_FIELDS.includes(field)) return;
+
+        payload[field] = PROFILE_NUMERIC_FIELDS.includes(field) ? Number(next) : next;
+    });
+
+    return payload;
+};
+
+/**
+ * PUT /doctor/profile
+ *
+ * Updates the permitted professional information of the authenticated doctor.
+ *
+ * The doctor is identified ONLY by the verified token - there is no doctor id
+ * in the path, the query string or the body.
+ *
+ * @param {object} payload the body built by `toProfileUpdatePayload`
+ * @returns {Promise<object>} the normalised professional profile
+ */
+export const updateDoctorProfile = async (payload = {}) => {
+    const { data } = await api.put(endpoints.doctorProfile, payload);
+    return normaliseProfile(data);
+};
+
+/**
+ * POST /doctor/profile/image
+ *
+ * Uploads the profile photograph of the authenticated doctor as multipart
+ * form-data.
+ *
+ * The bytes travel to the backend through the authenticated API, so the
+ * browser never talks to the storage provider directly and no storage
+ * credential ever reaches the client. The backend answers with the PUBLIC
+ * absolute URL of the stored image, and that URL is what the public doctor
+ * pages display.
+ *
+ * @param {File} file the selected image
+ * @param {(percent: number) => void} [onProgress] upload progress callback
+ * @returns {Promise<{image: string}>} the public URL of the stored image
+ */
+export const uploadDoctorProfileImage = async (file, onProgress) => {
+    const formData = new FormData();
+    formData.append(PROFILE_IMAGE_FIELD_NAME, file);
+
+    const { data } = await api.post(endpoints.doctorProfileImage, formData, {
+        // The Content-Type is deliberately NOT set to `multipart/form-data`
+        // with a hand-written boundary. Axios removes the header in the
+        // browser so the browser can add the correct boundary itself.
+        headers: { 'Content-Type': undefined },
+        onUploadProgress: (event) => {
+            if (!onProgress || !event.total) return;
+            onProgress(Math.round((event.loaded / event.total) * 100));
+        },
+    });
+
+    return { image: data?.image || '' };
+};
+
+/**
+ * DELETE /doctor/profile/image
+ *
+ * Removes the profile photograph of the authenticated doctor. The backend
+ * clears the stored reference and answers with `{ image: '' }`.
+ *
+ * @returns {Promise<{image: string}>} the new (empty) image URL
+ */
+export const removeDoctorProfileImage = async () => {
+    const { data } = await api.delete(endpoints.doctorProfileImage);
+    return { image: data?.image || '' };
+};
+
 /**
  * GET /doctor/dashboard/overview
  *
@@ -220,6 +424,36 @@ export const fetchDoctorDashboardOverview = async () => {
  * the backend could not resolve unambiguously arrives as `null`, and the UI
  * shows a fallback for it.
  *
+ * THE PAYMENT STATE IS READ BACK, NEVER DERIVED
+ * ---------------------------------------------
+ * `paymentStatus` is the canonical PAYMENT state of the appointment and it is
+ * written by the backend alone. It is therefore preserved exactly as the API
+ * sent it. It is NEVER derived from the appointment `status`: a booked
+ * appointment is not a paid appointment, and an appointment whose payment
+ * state the backend did not report stays UNKNOWN instead of being reported as
+ * paid.
+ *
+ * THREE SEPARATE STATUS FIELDS
+ * ----------------------------
+ * The backend reports the state of an appointment in THREE independent fields,
+ * and the normaliser keeps them apart:
+ *
+ *   - `status`           the LEGACY field (`Pending` / `Paid`). It is
+ *                        preserved exactly as the API sent it, because it
+ *                        drives the server-side `Pending`/`Paid` filter and
+ *                        the documented dashboard counters.
+ *   - `appointmentStatus` the CANONICAL booking lifecycle
+ *                        (`Reserved`, `Confirmed`, `Completed`, `Cancelled`,
+ *                        `Expired` or `null`). It is preserved exactly as the
+ *                        API sent it, including an explicit `null` for a
+ *                        legacy record.
+ *   - `bookingStatusLabel` the VISIBLE booking label the dashboard shows. It
+ *                        is derived from `appointmentStatus` ALONE - never
+ *                        from the legacy `status` and never from the
+ *                        `paymentStatus`. A record without a canonical
+ *                        booking status therefore reads "Unknown" and is
+ *                        never presented as Booked.
+ *
  * @param {object} payload the raw appointment
  * @returns {object} the normalised appointment
  */
@@ -229,9 +463,18 @@ export const normaliseDoctorAppointment = (payload = {}) => ({
     userEmail: payload.userEmail || '',
     date: payload.date || null,
     time: payload.time || '',
-    status: DOCTOR_APPOINTMENT_STATUSES.includes(payload.status)
-        ? payload.status
-        : payload.status || '',
+    // The LEGACY status, exactly as the backend sent it. It keeps its meaning
+    // and still drives the server-side `Pending`/`Paid` filter.
+    status: payload.status || '',
+    // The CANONICAL booking lifecycle, exactly as the backend sent it. A
+    // missing value stays `null`, so a legacy record is never reported as
+    // having a booking status it does not have.
+    appointmentStatus: payload.appointmentStatus || null,
+    // The VISIBLE booking label, derived from `appointmentStatus` alone.
+    bookingStatusLabel: mapBookingStatusLabel(payload.appointmentStatus),
+    // The canonical payment state. A missing value stays `null`, so the UI
+    // can report an unknown payment status and never a false "Paid".
+    paymentStatus: payload.paymentStatus || null,
     patient: payload.patient && payload.patient.email !== undefined
         ? {
             name: payload.patient.name || '',
@@ -283,6 +526,11 @@ export const normaliseDoctorPatient = (payload = {}) => ({
  * The filtering and the pagination happen on the SERVER: the backend scopes
  * the query to the doctor's own catalogue profile, so the frontend never
  * receives and then filters the appointments of other doctors.
+ *
+ * Every returned appointment carries the canonical `paymentStatus` the
+ * backend owns (`pending`, `paid`, `failed`, `refunded` or `refund_pending`).
+ * It is preserved by the normaliser and is the ONLY source of the payment
+ * state the dashboard shows.
  *
  * @param {object} [options] the query options
  * @param {number} [options.page] the 1-based page number
@@ -516,12 +764,23 @@ export const downloadDoctorPatientDocument = async (
 const doctorDashboardService = {
     DOCTOR_OVERVIEW_COUNTERS,
     DOCTOR_APPOINTMENT_STATUSES,
+    DOCTOR_BOOKING_STATUS_LABELS,
+    DOCTOR_BOOKING_STATUS_UNKNOWN_LABEL,
+    mapBookingStatusLabel,
     DOCTOR_APPOINTMENT_SORTS,
     DOCTOR_APPOINTMENT_PAGE_SIZE,
     DOCTOR_APPOINTMENT_MAX_LIMIT,
     CONSENT_RECORD_SCOPES,
     describeDoctorDashboardError,
     fetchDoctorProfile,
+    updateDoctorProfile,
+    uploadDoctorProfileImage,
+    removeDoctorProfileImage,
+    toProfileUpdatePayload,
+    DOCTOR_PROFILE_UPDATE_FIELDS,
+    PROFILE_IMAGE_FIELD_NAME,
+    PROFILE_IMAGE_ACCEPTED_TYPES,
+    PROFILE_IMAGE_MAX_SIZE_BYTES,
     fetchDoctorDashboardOverview,
     normaliseDoctorAppointment,
     normaliseDoctorPatient,

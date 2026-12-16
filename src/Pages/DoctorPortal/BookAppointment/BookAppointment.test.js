@@ -203,3 +203,92 @@ describe('BookAppointment submission', () => {
     });
 });
 
+describe('BookAppointment doctor profile', () => {
+    test('shows the photograph and the consultation fee of the doctor', async () => {
+        fetchDoctorProfile.mockResolvedValue({
+            _id: 'doctor-1',
+            name: 'Dr Jane Doe',
+            image: 'https://cdn.example.test/doctor-1.jpg',
+            consultationFee: 55.5,
+        });
+
+        renderPage();
+
+        expect(await screen.findByAltText('Dr Jane Doe')).toHaveAttribute(
+            'src',
+            'https://cdn.example.test/doctor-1.jpg'
+        );
+        expect(screen.getByText('$55.50')).toBeInTheDocument();
+    });
+
+    test('falls back to the placeholder when the photograph cannot be loaded', async () => {
+        fetchDoctorProfile.mockResolvedValue({
+            _id: 'doctor-1',
+            name: 'Dr Jane Doe',
+            image: 'https://cdn.example.test/broken.jpg',
+            consultationFee: 50,
+        });
+
+        renderPage();
+
+        const photo = await screen.findByAltText('Dr Jane Doe');
+        fireEvent.error(photo);
+
+        await waitFor(() =>
+            expect(photo).toHaveAttribute(
+                'src',
+                'https://via.placeholder.com/200?text=No+Image'
+            )
+        );
+    });
+});
+
+describe('BookAppointment doctor availability', () => {
+    test('shows the configured weekly schedule of the doctor', async () => {
+        fetchDoctorProfile.mockResolvedValue({
+            _id: 'doctor-1',
+            name: 'Dr Jane Doe',
+            specializations: 'Cardiology',
+            consultationFee: 50,
+            weeklyWorkingHours: [
+                { day: 'Monday', start: '09:00', end: '17:00' },
+                { day: 'Wednesday', start: '10:00', end: '14:00' },
+            ],
+            timeZone: 'Asia/Dhaka',
+            slotDurationMinutes: 60,
+        });
+
+        renderPage();
+
+        expect(await screen.findByText(/^Mon 09:00/)).toBeInTheDocument();
+        expect(screen.getByText(/^Wed 10:00/)).toBeInTheDocument();
+        expect(screen.getByText(/60 min slots/)).toBeInTheDocument();
+    });
+
+    test('falls back to the legacy availability list', async () => {
+        fetchDoctorProfile.mockResolvedValue({
+            _id: 'doctor-1',
+            name: 'Dr Jane Doe',
+            consultationFee: 50,
+            availability: ['Monday'],
+        });
+
+        renderPage();
+
+        expect(await screen.findByText('Mon')).toBeInTheDocument();
+        expect(screen.queryByText('Not specified')).not.toBeInTheDocument();
+    });
+
+    test('shows “Not specified” when the doctor has no availability', async () => {
+        fetchDoctorProfile.mockResolvedValue({
+            _id: 'doctor-1',
+            name: 'Dr Jane Doe',
+            consultationFee: 50,
+        });
+
+        renderPage();
+
+        expect(await screen.findByText('Not specified')).toBeInTheDocument();
+    });
+});
+

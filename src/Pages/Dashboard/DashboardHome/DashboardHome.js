@@ -16,19 +16,33 @@ import {
     ListItemText,
     ListItemIcon,
 } from '@mui/material';
-import { ShoppingCart, History, Store, BarChart, Payment, MonetizationOn } from '@mui/icons-material';
+import { ShoppingCart, History, Store, BarChart, Payment, MonetizationOn, LocalPharmacy, EventAvailable } from '@mui/icons-material';
 import { PieChart } from '@mui/x-charts/PieChart';
 import api from '../../../services/api';
 import endpoints from '../../../services/endpoints';
 import useAuth from '../../../Hooks/useAuth';
 
+const toSafeNumber = (value) => {
+    const numericValue = Number(value);
+    return Number.isFinite(numericValue) ? numericValue : 0;
+};
+
+const formatCurrency = (value) => `$${toSafeNumber(value).toFixed(2)}`;
 
 const DashboardHome = () => {
     const { user, admin, token, isLoading: authLoading } = useAuth();
     const navigate = useNavigate();
     const [orders, setOrders] = useState([]);
     const [stats, setStats] = useState({ total: 0, pending: 0, shipped: 0, paid: 0 });
-    const [metrics, setMetrics] = useState({ revenue: 0, totalSales: 0, topProducts: [], totalUsers: 0 });
+    const [metrics, setMetrics] = useState({
+        totalRevenue: 0,
+        paidMedicineRevenue: 0,
+        pendingCODCollection: 0,
+        paidAppointmentRevenue: 0,
+        totalSales: 0,
+        topProducts: [],
+        totalUsers: 0,
+    });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -52,11 +66,17 @@ const DashboardHome = () => {
                     const shipped = ordersData.filter(order => order.status === 'Shipped').length;
                     const paid = ordersData.filter(order => order.status === 'Paid').length;
                     setStats({ total, pending, shipped, paid });
+                    const revenueData = revenueResponse.data || {};
+                    const totalRevenue = revenueData.totalRevenue ?? revenueData.revenue;
+
                     setMetrics({
-                        revenue: revenueResponse.data.revenue || 0,
-                        totalSales: salesResponse.data.totalSales || 0,
+                        totalRevenue: toSafeNumber(totalRevenue),
+                        paidMedicineRevenue: toSafeNumber(revenueData.medicineRevenue?.paidRevenue),
+                        pendingCODCollection: toSafeNumber(revenueData.medicineRevenue?.pendingCODCollection),
+                        paidAppointmentRevenue: toSafeNumber(revenueData.appointmentRevenue?.paidRevenue),
+                        totalSales: toSafeNumber(salesResponse.data?.totalSales),
                         topProducts: Array.isArray(productsResponse.data) ? productsResponse.data : [],
-                        totalUsers: usersResponse.data.totalUsers || 0,
+                        totalUsers: toSafeNumber(usersResponse.data?.totalUsers),
                     });
                 } else if (user?.email && token) {
                     const response = await api.get(endpoints.ordersByUser(user.email));
@@ -266,9 +286,101 @@ const DashboardHome = () => {
                                             Business Metrics
                                         </Typography>
                                         <Divider sx={{ mb: 2, borderColor: '#e0e0e0' }} />
-                                        <Typography variant="body1" sx={{ color: '#333333' }}>
-                                            <strong>Total Revenue:</strong> ${metrics.revenue.toFixed(2)}
-                                        </Typography>
+                                        <Box
+                                            role="group"
+                                            aria-label="Total Revenue"
+                                            sx={{
+                                                p: 2,
+                                                mb: 2,
+                                                bgcolor: '#e8f5e9',
+                                                border: '1px solid #a5d6a7',
+                                                borderRadius: 1,
+                                            }}
+                                        >
+                                            <Typography variant="h6" sx={{ color: '#333333' }}>
+                                                Total Revenue
+                                            </Typography>
+                                            <Typography variant="h4" sx={{ my: 0.5, color: '#2e7d32' }}>
+                                                {formatCurrency(metrics.totalRevenue)}
+                                            </Typography>
+                                            <Typography variant="caption" sx={{ color: '#555555' }}>
+                                                Collected revenue only. Pending COD collection is not included.
+                                            </Typography>
+                                        </Box>
+
+                                        <Box
+                                            role="group"
+                                            aria-label="Medicine Sales"
+                                            sx={{
+                                                p: 2,
+                                                mb: 2,
+                                                bgcolor: '#f1f8e9',
+                                                border: '1px solid #c5e1a5',
+                                                borderRadius: 1,
+                                            }}
+                                        >
+                                            <Typography variant="h6" sx={{ mb: 1, color: '#333333' }}>
+                                                <ListItemIcon sx={{ display: 'inline-flex', mr: 1, color: '#2e7d32' }}>
+                                                    <LocalPharmacy />
+                                                </ListItemIcon>
+                                                Medicine Sales
+                                            </Typography>
+                                            <Box role="group" aria-label="Paid Medicine Revenue" sx={{ mb: 1.5 }}>
+                                                <Typography variant="body2" sx={{ color: '#555555' }}>
+                                                    Paid Medicine Revenue
+                                                </Typography>
+                                                <Typography variant="h5" sx={{ color: '#2e7d32' }}>
+                                                    {formatCurrency(metrics.paidMedicineRevenue)}
+                                                </Typography>
+                                                <Typography variant="caption" sx={{ display: 'block', color: '#666666' }}>
+                                                    Collected from successfully paid medicine orders.
+                                                </Typography>
+                                            </Box>
+                                            <Divider sx={{ mb: 1.5, borderColor: '#e0e0e0' }} />
+                                            <Box role="group" aria-label="Pending COD Collection" sx={{ p: 1.5, bgcolor: '#fff8e1', borderRadius: 1 }}>
+                                                <Typography variant="body2" sx={{ color: '#555555' }}>
+                                                    Pending COD Collection
+                                                </Typography>
+                                                <Typography variant="h5" sx={{ color: '#ef6c00' }}>
+                                                    {formatCurrency(metrics.pendingCODCollection)}
+                                                </Typography>
+                                                <Typography variant="caption" sx={{ display: 'block', color: '#666666' }}>
+                                                    Pending collection only; excluded from collected revenue.
+                                                </Typography>
+                                            </Box>
+                                        </Box>
+
+                                        <Box
+                                            role="group"
+                                            aria-label="Appointment Sales"
+                                            sx={{
+                                                p: 2,
+                                                mb: 2,
+                                                bgcolor: '#e3f2fd',
+                                                border: '1px solid #90caf9',
+                                                borderRadius: 1,
+                                            }}
+                                        >
+                                            <Typography variant="h6" sx={{ mb: 1, color: '#333333' }}>
+                                                <ListItemIcon sx={{ display: 'inline-flex', mr: 1, color: '#1565c0' }}>
+                                                    <EventAvailable />
+                                                </ListItemIcon>
+                                                Appointment Sales
+                                            </Typography>
+                                            <Box role="group" aria-label="Paid Appointment Revenue">
+                                                <Typography variant="body2" sx={{ color: '#555555' }}>
+                                                    Paid Appointment Revenue
+                                                </Typography>
+                                                <Typography variant="h5" sx={{ color: '#1565c0' }}>
+                                                    {formatCurrency(metrics.paidAppointmentRevenue)}
+                                                </Typography>
+                                                <Typography variant="caption" sx={{ display: 'block', color: '#666666' }}>
+                                                    Collected from successfully paid appointments only.
+                                                </Typography>
+                                            </Box>
+                                        </Box>
+
+                                        <Divider sx={{ mb: 2, borderColor: '#e0e0e0' }} />
                                         <Typography variant="body1" sx={{ color: '#333333' }}>
                                             <strong>Total Sales:</strong> {metrics.totalSales}
                                         </Typography>

@@ -6,6 +6,13 @@ import {
     accessGrantSchema,
     doctorApplicationSchema,
     doctorAvailabilitySchema,
+    doctorProfileSchema,
+    DOCTOR_PROFILE_IMAGE_ACCEPTED_TYPES,
+    DOCTOR_PROFILE_IMAGE_MAX_SIZE_BYTES,
+    DOCTOR_PROFILE_IMAGE_FIELD_NAME,
+    DOCTOR_PROFILE_FEE_MIN,
+    DOCTOR_PROFILE_FEE_MAX,
+    DOCTOR_PROFILE_EXPERIENCE_MAX,
     DOCTOR_AVAILABILITY_WEEKDAYS,
     DOCTOR_AVAILABILITY_SLOT_DURATIONS,
     DOCTOR_AVAILABILITY_MAX_DAILY_CAPACITY,
@@ -416,5 +423,98 @@ describe('doctorAvailabilitySchema', () => {
         expect(isValidIanaTimeZone('UTC')).toBe(true);
         expect(isValidIanaTimeZone('Not/AZone')).toBe(false);
         expect(isValidIanaTimeZone('')).toBe(false);
+    });
+});
+
+describe('doctorProfileSchema', () => {
+    const validProfile = {
+        name: 'Dr Jane Doe',
+        qualifications: 'MBBS, FCPS',
+        specializations: 'Cardiology',
+        contact: '+15550104242',
+        hospital: 'City Hospital',
+        location: 'Dhaka',
+        department: 'Medicine',
+        experience: '12',
+        consultation_fee: '45',
+    };
+
+    test('accepts a complete profile', () => {
+        expect(doctorProfileSchema.safeParse(validProfile).success).toBe(true);
+    });
+
+    test('accepts an empty optional field', () => {
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, hospital: '' }).success
+        ).toBe(true);
+    });
+
+    test('requires a name of at least two characters', () => {
+        expect(doctorProfileSchema.safeParse({ ...validProfile, name: '' }).success).toBe(false);
+        expect(doctorProfileSchema.safeParse({ ...validProfile, name: 'A' }).success).toBe(false);
+    });
+
+    test('rejects a consultation fee outside the accepted range', () => {
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, consultation_fee: '0.99' }).success
+        ).toBe(false);
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, consultation_fee: '1000.01' }).success
+        ).toBe(false);
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, consultation_fee: '-5' }).success
+        ).toBe(false);
+    });
+
+    test('rejects a consultation fee with more than two decimal places', () => {
+        const result = doctorProfileSchema.safeParse({
+            ...validProfile,
+            consultation_fee: '45.999',
+        });
+        expect(result.success).toBe(false);
+        expect(result.error.issues[0].message).toContain('two decimal places');
+    });
+
+    test('accepts a consultation fee with two decimal places', () => {
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, consultation_fee: '45.50' }).success
+        ).toBe(true);
+    });
+
+    test('rejects an experience that is not a whole number of years', () => {
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, experience: '12.5' }).success
+        ).toBe(false);
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, experience: '-1' }).success
+        ).toBe(false);
+        expect(
+            doctorProfileSchema.safeParse({
+                ...validProfile,
+                experience: String(DOCTOR_PROFILE_EXPERIENCE_MAX + 1),
+            }).success
+        ).toBe(false);
+    });
+
+    test('rejects a contact that is not a phone number', () => {
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, contact: 'call me' }).success
+        ).toBe(false);
+        // The number the doctor already has on file must stay valid.
+        expect(
+            doctorProfileSchema.safeParse({ ...validProfile, contact: '+94 11 234 5678' }).success
+        ).toBe(true);
+    });
+
+    test('exposes the photograph rules it mirrors', () => {
+        expect(DOCTOR_PROFILE_IMAGE_FIELD_NAME).toBe('file');
+        expect(DOCTOR_PROFILE_IMAGE_ACCEPTED_TYPES).toEqual([
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+        ]);
+        expect(DOCTOR_PROFILE_IMAGE_MAX_SIZE_BYTES).toBe(10 * 1024 * 1024);
+        expect(DOCTOR_PROFILE_FEE_MIN).toBe(1);
+        expect(DOCTOR_PROFILE_FEE_MAX).toBe(1000);
     });
 });

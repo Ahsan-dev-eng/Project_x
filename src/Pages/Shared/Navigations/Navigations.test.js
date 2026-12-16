@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Navigations from './Navigations';
 import swal from '../../../services/notification';
 
@@ -9,7 +9,22 @@ const mockLogout = jest.fn();
 jest.mock('react-router-dom', () => ({
     __esModule: true,
     // The router is mocked so the navigation can be asserted on its own.
-    NavLink: ({ children, to }) => <a href={to}>{children}</a>,
+    // The mock keeps the anchor semantics of the real NavLink: it renders an
+    // `<a>` carrying the destination and the accessible name, and it navigates
+    // when the link is clicked.
+    NavLink: ({ children, to, 'aria-label': ariaLabel, onClick }) => (
+        <a
+            href={to}
+            aria-label={ariaLabel}
+            onClick={(event) => {
+                event.preventDefault();
+                onClick?.(event);
+                mockNavigate(to);
+            }}
+        >
+            {children}
+        </a>
+    ),
     useNavigate: () => mockNavigate,
 }));
 
@@ -118,6 +133,57 @@ describe('Navigations logout', () => {
         expect(consoleError).toHaveBeenCalled();
 
         consoleError.mockRestore();
+    });
+});
+
+describe('Navigations navbar actions', () => {
+    test('does not render the navbar medicine search', () => {
+        renderNavigations();
+
+        expect(screen.queryByRole('search', { name: 'Navigation medicine search' })).not.toBeInTheDocument();
+        expect(screen.queryByPlaceholderText('Search medicines…')).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('shows the login icon and keeps the existing /login destination', () => {
+        mockAuthState.user = null;
+
+        renderNavigations();
+
+        const loginLink = screen.getByRole('link', { name: 'Log in' });
+        expect(loginLink).toHaveAttribute('href', '/login');
+        // The MUI icon carries a `data-testid` outside production builds, so
+        // the icon itself can be asserted without reaching into the DOM.
+        expect(within(loginLink).getByTestId('LoginIcon')).toBeInTheDocument();
+
+        fireEvent.click(loginLink);
+
+        expect(mockNavigate).toHaveBeenCalledWith('/login');
+    });
+
+    test('keeps the Create account action beside the login icon', () => {
+        mockAuthState.user = null;
+
+        renderNavigations();
+
+        expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/register');
+    });
+
+    test('shows the logout icon and runs the existing sign-out flow', async () => {
+        mockLogout.mockResolvedValue({ success: true });
+
+        renderNavigations();
+
+        const logoutButton = screen.getByRole('button', { name: 'Log out' });
+        expect(within(logoutButton).getByTestId('LogoutIcon')).toBeInTheDocument();
+
+        fireEvent.click(logoutButton);
+
+        await waitFor(() =>
+            expect(mockNavigate).toHaveBeenCalledWith('/login', { replace: true })
+        );
+        expect(mockLogout).toHaveBeenCalledTimes(1);
+        expect(swal.fire).not.toHaveBeenCalled();
     });
 });
 

@@ -15,6 +15,7 @@ import EventNoteIcon from '@mui/icons-material/EventNote';
 import EmptyState from '../../../components/healthRecords/EmptyState';
 import ErrorState from '../../../components/healthRecords/ErrorState';
 import LoadingState from '../../../components/healthRecords/LoadingState';
+import AvailabilityPill from '../../../components/ui/AvailabilityPill';
 import DoctorAppointmentStatusChip from './DoctorAppointmentStatusChip';
 import {
     formatAppointmentDate,
@@ -24,6 +25,10 @@ import {
     describeDoctorDashboardError,
     fetchDoctorAppointment,
 } from '../../../services/doctorDashboardService';
+import {
+    appointmentPaymentLabel,
+    appointmentPaymentTone,
+} from '../../../services/appointmentService';
 
 /**
  * One labelled value of the appointment.
@@ -60,6 +65,15 @@ const DetailField = ({ label, value }) => (
  * When the doctor opens an appointment from the list, the list already holds
  * every displayed field, so it is reused and no second request is made. A
  * direct visit to the URL always loads the appointment from the backend.
+ *
+ * TWO STATES, TWO DISPLAYS
+ * ------------------------
+ * The BOOKING status and the PAYMENT status are shown separately. The booking
+ * status comes from the canonical `appointmentStatus` through the
+ * `bookingStatusLabel` the normaliser derived from it, and the payment status
+ * comes from the canonical `paymentStatus`. Neither one is ever derived from
+ * the other, and a record without a canonical booking status reads "Unknown"
+ * instead of a false "Booked".
  */
 const DoctorAppointmentDetails = () => {
     const { id } = useParams();
@@ -209,7 +223,17 @@ const DoctorAppointmentDetails = () => {
                             </Typography>
                         </Box>
                     </Stack>
-                    <DoctorAppointmentStatusChip status={appointment.status} />
+                    <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ flexWrap: 'wrap', gap: 0.5 }}
+                    >
+                        <DoctorAppointmentStatusChip status={appointment.bookingStatusLabel} />
+                        <AvailabilityPill
+                            label={appointmentPaymentLabel(appointment.paymentStatus)}
+                            tone={appointmentPaymentTone(appointment.paymentStatus)}
+                        />
+                    </Stack>
                 </Stack>
 
                 <Divider sx={{ my: 2.5 }} />
@@ -237,16 +261,24 @@ const DoctorAppointmentDetails = () => {
                         />
                     </Grid>
                     <Grid item xs={12} sm={6} md={4}>
-                        <DetailField label="Status" value={appointment.status} />
+                        <DetailField label="Status" value={appointment.bookingStatusLabel} />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={4}>
+                        <DetailField
+                            label="Payment status"
+                            value={appointmentPaymentLabel(appointment.paymentStatus)}
+                        />
                     </Grid>
                 </Grid>
 
                 <Divider sx={{ my: 2.5 }} />
 
                 <Typography variant="body2" color="text.secondary">
-                    This view is read only. The only appointment states MediMart stores are
-                    "Pending" and "Paid", and "Paid" means the patient
-                    has paid for the appointment - it is not a confirmation.
+                    This view is read only. The booking status and the payment status are
+                    reported separately by the backend: "Booked" means the appointment was
+                    confirmed, and "Paid" means the patient has paid for it - a paid
+                    appointment is not a booked one. "Payment pending" means the payment
+                    has not been confirmed yet.
                 </Typography>
             </Paper>
         </Container>

@@ -1,4 +1,4 @@
-import api from './api';
+  import api from './api';
 import endpoints from './endpoints';
 import {
     CONSENT_RECORD_SCOPES,
@@ -16,6 +16,12 @@ import {
     normaliseDoctorPatient,
     parseDownloadFileName,
     safeDownloadFileName,
+    removeDoctorProfileImage,
+    toProfileUpdatePayload,
+    updateDoctorProfile,
+    uploadDoctorProfileImage,
+    DOCTOR_PROFILE_UPDATE_FIELDS,
+    PROFILE_IMAGE_FIELD_NAME,
 } from './doctorDashboardService';
 
 jest.mock('./api', () => ({
@@ -38,6 +44,8 @@ const rawAppointment = (overrides = {}) => ({
     date: '2026-12-03T00:00:00.000Z',
     time: '09:30',
     status: 'Pending',
+    appointmentStatus: 'Reserved',
+    paymentStatus: 'pending',
     patient: { name: 'Pat Patient', email: 'patient@example.com' },
     ...overrides,
 });
@@ -180,6 +188,9 @@ describe('fetchDoctorAppointments', () => {
             date: '2026-12-03T00:00:00.000Z',
             time: '09:30',
             status: 'Pending',
+            appointmentStatus: 'Reserved',
+            bookingStatusLabel: 'Pending',
+            paymentStatus: 'pending',
             patient: { name: 'Pat Patient', email: 'patient@example.com' },
         });
         expect(result.pagination).toEqual({ page: 2, limit: 10, total: 24, totalPages: 3 });
@@ -431,10 +442,270 @@ describe('normalisation helpers', () => {
         expect(result.patient).toBeNull();
     });
 
+    test('the payment status of the backend is preserved', () => {
+        const result = normaliseDoctorAppointment(rawAppointment({ paymentStatus: 'paid' }));
+
+        expect(result.paymentStatus).toBe('paid');
+    });
+
+    test('a missing payment status stays unknown, so it is never reported as paid', () => {
+        const result = normaliseDoctorAppointment(rawAppointment({ paymentStatus: undefined }));
+
+        expect(result.paymentStatus).toBeNull();
+    });
+
+    test('the payment status is never derived from the appointment status', () => {
+        const result = normaliseDoctorAppointment(rawAppointment({ status: 'Paid' }));
+
+        expect(result.paymentStatus).toBe('pending');
+    });
+
     test('a patient without scopes becomes an empty list', () => {
         const result = normaliseDoctorPatient(rawPatient({ recordScopes: null }));
 
         expect(result.recordScopes).toEqual([]);
+    });
+});
+
+describe('canonical booking status', () => {
+    test('a reserved appointment reads Pending', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: 'Reserved' })
+        );
+
+        expect(result.appointmentStatus).toBe('Reserved');
+        expect(result.bookingStatusLabel).toBe('Pending');
+    });
+
+    test('a confirmed appointment reads Booked', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: 'Confirmed' })
+        );
+
+        expect(result.appointmentStatus).toBe('Confirmed');
+        expect(result.bookingStatusLabel).toBe('Booked');
+    });
+
+    test('the remaining lifecycle states keep their own label', () => {
+        ['Completed', 'Cancelled', 'Expired'].forEach((appointmentStatus) => {
+            const result = normaliseDoctorAppointment(rawAppointment({ appointmentStatus }));
+
+            expect(result.appointmentStatus).toBe(appointmentStatus);
+            expect(result.bookingStatusLabel).toBe(appointmentStatus);
+        });
+    });
+
+    test('a missing canonical status reads Unknown, never a legacy Paid', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: null, status: 'Paid' })
+        );
+
+        expect(result.appointmentStatus).toBeNull();
+        expect(result.bookingStatusLabel).toBe('Unknown');
+    });
+
+    test('an unknown canonical status reads Unknown', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: 'SomethingElse' })
+        );
+
+        expect(result.bookingStatusLabel).toBe('Unknown');
+    });
+
+    test('the booking label is never derived from the legacy status', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: undefined, status: 'Paid' })
+        );
+
+        expect(result.bookingStatusLabel).toBe('Unknown');
+        expect(result.bookingStatusLabel).not.toBe('Paid');
+    });
+
+    test('the legacy status is preserved for the server side filter', () => {
+        const result = normaliseDoctorAppointment(rawAppointment({ status: 'Paid' }));
+
+        expect(result.status).toBe('Paid');
+    });
+
+    test('the booking label is never derived from the payment status', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: null, paymentStatus: 'paid' })
+        );
+
+        expect(result.paymentStatus).toBe('paid');
+        expect(result.bookingStatusLabel).toBe('Unknown');
+    });
+
+    test('a paid appointment is not presented as booked', () => {
+        const result = normaliseDoctorAppointment(
+            rawAppointment({ appointmentStatus: 'Reserved', paymentStatus: 'paid' })
+        );
+
+        expect(result.bookingStatusLabel).toBe('Pending');
+        expect(result.paymentStatus).toBe('paid');
+    });
+});
+
+describe('toProfileUpdatePayload', () => {
+    const original = {
+        name: 'Dr Jane Doe',
+        qualifications: 'MBBS, FCPS',
+        specializations: 'Cardiology',
+        contact: '+15550104242',
+        hospital: 'City Hospital',
+        location: 'Dhaka',
+        department: 'Medicine',
+        experience: 12,
+        consultation_fee: 45,
+    };
+
+    test('lists exactly the nine permitted fields', () => {
+        expect(DOCTOR_PROFILE_UPDATE_FIELDS).toEqual([
+            'name',
+            'qualifications',
+            'specializations',
+            'contact',
+            'hospital',
+            'location',
+            'department',
+            'experience',
+            'consultation_fee',
+        ]);
+    });
+
+    test('sends only the fields the doctor changed', () => {
+        const payload = toProfileUpdatePayload(
+            {
+                ...original,
+                name: 'Dr Jane Smith',
+                experience: '12',
+                consultation_fee: '45',
+            },
+            original
+        );
+
+        expect(payload).toEqual({ name: 'Dr Jane Smith' });
+    });
+
+    test('never sends a field outside the whitelist', () => {
+        const payload = toProfileUpdatePayload(
+            {
+                name: 'Dr Jane Doe',
+                verificationStatus: 'rejected',
+                licenseNumberOnFile: false,
+                availability: ['Monday'],
+                image: 'https://example.test/photo.jpg',
+                profileCompletion: 100,
+                _id: 'doctor-1',
+            },
+            original
+        );
+
+        expect(Object.keys(payload)).toEqual([]);
+    });
+
+    test('converts the numeric fields into numbers', () => {
+        const payload = toProfileUpdatePayload(
+            { ...original, experience: '15', consultation_fee: '55.50' },
+            original
+        );
+
+        expect(payload.experience).toBe(15);
+        expect(payload.consultation_fee).toBe(55.5);
+    });
+
+    test('treats a differently written but equal value as unchanged', () => {
+        const payload = toProfileUpdatePayload(
+            { ...original, consultation_fee: '45.00' },
+            original
+        );
+
+        expect(Object.keys(payload)).toEqual([]);
+    });
+
+    test('never clears a numeric field', () => {
+        const payload = toProfileUpdatePayload(
+            { ...original, experience: '', consultation_fee: '' },
+            original
+        );
+
+        expect(Object.keys(payload)).toEqual([]);
+    });
+});
+
+describe('updateDoctorProfile', () => {
+    test('requests the profile route with the supplied body', async () => {
+        api.put.mockResolvedValue({ data: { name: 'Dr Jane Doe', consultation_fee: 45 } });
+
+        const result = await updateDoctorProfile({ name: 'Dr Jane Doe' });
+
+        expect(api.put).toHaveBeenCalledWith(endpoints.doctorProfile, {
+            name: 'Dr Jane Doe',
+        });
+        expect(result.consultation_fee).toBe(45);
+    });
+
+    test('propagates the API error unchanged', async () => {
+        const error = { response: { status: 400, data: { error: 'Invalid consultation fee' } } };
+        api.put.mockRejectedValue(error);
+
+        await expect(updateDoctorProfile({ consultation_fee: 0 })).rejects.toBe(error);
+    });
+});
+
+describe('uploadDoctorProfileImage', () => {
+    test('posts the photograph as multipart form data under "file"', async () => {
+        api.post.mockResolvedValue({ data: { image: 'https://example.test/photo.jpg' } });
+        const file = new File(['bytes'], 'photo.jpg', { type: 'image/jpeg' });
+
+        const result = await uploadDoctorProfileImage(file);
+
+        expect(api.post).toHaveBeenCalledTimes(1);
+        const [url, body, config] = api.post.mock.calls[0];
+        expect(url).toBe(endpoints.doctorProfileImage);
+        expect(body).toBeInstanceOf(FormData);
+        expect(body.get(PROFILE_IMAGE_FIELD_NAME)).toBe(file);
+        expect(config.onUploadProgress).toEqual(expect.any(Function));
+        expect(result).toEqual({ image: 'https://example.test/photo.jpg' });
+    });
+
+    test('reports the upload progress', async () => {
+        api.post.mockResolvedValue({ data: { image: 'https://example.test/photo.jpg' } });
+        const file = new File(['bytes'], 'photo.jpg', { type: 'image/jpeg' });
+        const onProgress = jest.fn();
+
+        await uploadDoctorProfileImage(file, onProgress);
+
+        const { onUploadProgress } = api.post.mock.calls[0][2];
+        onUploadProgress({ loaded: 25, total: 100 });
+
+        expect(onProgress).toHaveBeenCalledWith(25);
+    });
+
+    test('propagates the API error unchanged', async () => {
+        const error = { response: { status: 413, data: { error: 'File too large' } } };
+        api.post.mockRejectedValue(error);
+        const file = new File(['bytes'], 'photo.jpg', { type: 'image/jpeg' });
+
+        await expect(uploadDoctorProfileImage(file)).rejects.toBe(error);
+    });
+});
+
+describe('removeDoctorProfileImage', () => {
+    test('requests the image route with DELETE', async () => {
+        api.delete.mockResolvedValue({ data: { image: '' } });
+
+        const result = await removeDoctorProfileImage();
+
+        expect(api.delete).toHaveBeenCalledWith(endpoints.doctorProfileImage);
+        expect(result).toEqual({ image: '' });
+    });
+
+    test('propagates the API error unchanged', async () => {
+        const error = { response: { status: 403, data: { error: 'Not allowed' } } };
+        api.delete.mockRejectedValue(error);
+
+        await expect(removeDoctorProfileImage()).rejects.toBe(error);
     });
 });
 

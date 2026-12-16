@@ -14,8 +14,8 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import App from '../../App';
-import { fetchAppointmentById } from '../../services/appointmentService';
-import { fetchOrderById } from '../../services/orderService';
+import { fetchAppointmentById, readPendingAppointment } from '../../services/appointmentService';
+import { fetchOrderById, readPendingOrder } from '../../services/orderService';
 
 jest.mock('../../Hooks/useFirebase', () => ({
     __esModule: true,
@@ -84,6 +84,17 @@ jest.setTimeout(240000);
 beforeEach(() => {
     jest.clearAllMocks();
     window.sessionStorage.clear();
+    // The cancel urls carry no identifier, so those routes use the remembered
+    // pending transaction. The success urls carry the identifier as a query
+    // parameter.
+    readPendingAppointment.mockReturnValue({
+        appointmentId: 'appointment-1',
+        stripeSessionId: 'cs_test_123',
+    });
+    readPendingOrder.mockReturnValue({
+        orderId: 'order-1',
+        stripeSessionId: 'cs_test_123',
+    });
     fetchAppointmentById.mockResolvedValue({
         _id: 'appointment-1',
         doctorName: 'Dr Jane Doe',
@@ -133,6 +144,24 @@ describe('the appointment Stripe return routes', () => {
             await screen.findByText('The Stripe checkout was cancelled', {}, { timeout: 180000 })
         ).toBeInTheDocument();
     });
+
+    test('the appointment success route recovers the id from the query parameter', async () => {
+        // The browser storage is GONE, so the url is the only source left.
+        readPendingAppointment.mockReturnValue(null);
+        window.history.pushState(
+            {},
+            '',
+            '/appointments/payment/success?appointmentId=appointment-9'
+        );
+
+        render(<App />);
+
+        await waitFor(
+            () => expect(fetchAppointmentById).toHaveBeenCalledWith('appointment-9'),
+            { timeout: 180000 }
+        );
+        expect(fetchOrderById).not.toHaveBeenCalled();
+    });
 });
 
 describe('the medicine order Stripe return routes', () => {
@@ -164,5 +193,19 @@ describe('the medicine order Stripe return routes', () => {
         expect(
             await screen.findByText('The Stripe checkout was cancelled', {}, { timeout: 180000 })
         ).toBeInTheDocument();
+    });
+
+    test('the order success route recovers the id from the query parameter', async () => {
+        // The browser storage is GONE, so the url is the only source left.
+        readPendingOrder.mockReturnValue(null);
+        window.history.pushState({}, '', '/orders/payment/success?orderId=order-9');
+
+        render(<App />);
+
+        await waitFor(
+            () => expect(fetchOrderById).toHaveBeenCalledWith('jane@example.com', 'order-9'),
+            { timeout: 180000 }
+        );
+        expect(fetchAppointmentById).not.toHaveBeenCalled();
     });
 });

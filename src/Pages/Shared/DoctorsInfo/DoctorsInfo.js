@@ -1,11 +1,16 @@
-import React from 'react';
-import { Card, CardMedia, CardContent, Typography, Box, Button, Chip, Stack } from '@mui/material';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Card, CardMedia, CardContent, Typography, Box, Button, Chip } from '@mui/material';
 import { Link } from 'react-router-dom';
 import StarIcon from '@mui/icons-material/Star';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
 import { motion } from 'framer-motion';
 import useReducedMotion from '../../../Hooks/useReducedMotion';
 import { staggerItem } from '../../../theme/motion';
+import DoctorAvailabilitySummary from '../../../components/ui/DoctorAvailabilitySummary';
+import { describeDoctorAvailability } from '../../../services/doctorAvailabilityView';
+
+/** The placeholder shown when a doctor has no photograph. */
+export const DOCTOR_IMAGE_PLACEHOLDER = 'https://via.placeholder.com/180?text=No+Image';
 
 const DoctorsInfo = ({ doctorInfo }) => {
     const {
@@ -14,7 +19,6 @@ const DoctorsInfo = ({ doctorInfo }) => {
         image,
         qualifications,
         specializations,
-        availability,
         department,
         experience,
         hospital,
@@ -24,9 +28,25 @@ const DoctorsInfo = ({ doctorInfo }) => {
     } = doctorInfo;
     const prefersReducedMotion = useReducedMotion();
 
-    const availabilityDays = Array.isArray(availability) ? availability : [];
-    const isAvailableToday = availabilityDays.includes(
-        new Date().toLocaleDateString('en-US', { weekday: 'long' })
+    /**
+     * A photograph that cannot be loaded falls back to the placeholder instead
+     * of showing a broken image.
+     */
+    const [imageFailed, setImageFailed] = useState(false);
+    useEffect(() => {
+        setImageFailed(false);
+    }, [image]);
+
+    /**
+     * The availability of the doctor.
+     *
+     * The configured weekly schedule has the PRIORITY, the legacy weekday list
+     * is the FALLBACK, and "available today" is decided in the doctor's OWN
+     * time zone - never in the browser's time zone.
+     */
+    const availabilityView = useMemo(
+        () => describeDoctorAvailability(doctorInfo),
+        [doctorInfo]
     );
 
     /**
@@ -60,11 +80,15 @@ const DoctorsInfo = ({ doctorInfo }) => {
         >
             <Box sx={{ position: 'relative' }}>
                 <CardMedia
+                    /* The key makes the browser load a NEW photograph when the
+                       doctor replaced it, instead of the cached one. */
+                    key={image || 'no-image'}
                     component="img"
                     height="180"
-                    image={image || 'https://via.placeholder.com/180?text=No+Image'}
+                    image={imageFailed || !image ? DOCTOR_IMAGE_PLACEHOLDER : image}
                     alt={name}
                     loading="lazy"
+                    onError={() => setImageFailed(true)}
                     sx={{
                         objectFit: 'contain',
                         p: 2,
@@ -73,7 +97,7 @@ const DoctorsInfo = ({ doctorInfo }) => {
                         borderColor: 'divider',
                     }}
                 />
-                {isAvailableToday && (
+                {availabilityView.availableToday && (
                     <Chip
                         label="Available today"
                         size="small"
@@ -123,33 +147,7 @@ const DoctorsInfo = ({ doctorInfo }) => {
                 >
                     <strong>Specializations:</strong> {specializations || 'N/A'}
                 </Typography>
-                <Box>
-                    <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
-                        Availability
-                    </Typography>
-                    <Stack
-                        direction="row"
-                        spacing={0.75}
-                        useFlexGap
-                        flexWrap="wrap"
-                        sx={{ mt: 0.5 }}
-                    >
-                        {availabilityDays.length > 0 ? (
-                            availabilityDays.map((day) => (
-                                <Chip
-                                    key={day}
-                                    label={day.slice(0, 3)}
-                                    size="small"
-                                    variant="outlined"
-                                    color="primary"
-                                    sx={{ fontSize: '0.7rem', height: 24 }}
-                                />
-                            ))
-                        ) : (
-                            <Chip label="Not specified" size="small" variant="outlined" />
-                        )}
-                    </Stack>
-                </Box>
+                <DoctorAvailabilitySummary view={availabilityView} />
                 <Typography
                     variant="body2"
                     color="text.secondary"

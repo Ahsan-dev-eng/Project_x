@@ -56,26 +56,45 @@ export const formatAppointmentTime = (value) => {
 /**
  * The colour of an appointment status chip.
  *
- * `Paid` is the PAYMENT state, so it is shown in the success colour, but it
- * is never presented as a confirmation.
+ * The chip shows the CANONICAL booking lifecycle of the appointment, so the
+ * colour follows the visible booking label: a confirmed appointment reads
+ * "Booked" and is shown in the success colour, a reserved one reads "Pending"
+ * and is shown in the warning colour, and a cancelled or expired appointment
+ * is shown in the error colour.
  *
- * @param {string} status the appointment status
+ * `Paid` is the PAYMENT state, so it is shown in the success colour too, but
+ * it is never presented as a confirmation.
+ *
+ * @param {string} status the visible booking label
  * @returns {string} the Material UI chip colour
  */
 export const appointmentStatusTone = (status) => {
-    if (status === 'Paid') return 'success';
+    if (!status) return 'default';
+    if (status === 'Booked') return 'success';
     if (status === 'Pending') return 'warning';
+    if (status === 'Completed') return 'default';
+    if (status === 'Cancelled') return 'error';
+    if (status === 'Expired') return 'error';
+    if (status === 'Unknown') return 'default';
+    if (status === 'Paid') return 'success';
     return 'default';
 };
 
 /**
- * The explanation of the `Paid` status.
+ * The explanation of every visible booking label.
  *
- * The backend only writes `Pending` and `Paid`, and `Paid` is the payment
- * state - there is no confirmation state anywhere in the application.
+ * The labels are the VISIBLE booking states of the canonical lifecycle: a
+ * reserved appointment reads "Pending", a confirmed one reads "Booked", and a
+ * record without a canonical booking status reads "Unknown" instead of
+ * claiming that it was booked.
  */
 export const APPOINTMENT_STATUS_HINTS = {
     Pending: 'The appointment has been booked and is awaiting payment.',
+    Booked: 'The appointment has been confirmed and is ready.',
+    Completed: 'The appointment has been completed.',
+    Cancelled: 'The appointment has been cancelled.',
+    Expired: 'The appointment has expired.',
+    Unknown: 'The appointment status is unknown.',
     Paid: 'The patient has paid for this appointment. This is a payment status, not a confirmation.',
 };
 

@@ -15,12 +15,28 @@
  *  verification note, the credential documents and the account linkage are
  *  never read, so they can never reach the interface.
  *
+ *  THE AVAILABILITY OF THE DOCTOR
+ *  ------------------------------
+ *  The public profile also carries the availability the doctor configured:
+ *  `weeklyWorkingHours` (the current representation), the legacy `availability`
+ *  list of weekday names, the `timeZone` the schedule refers to and the
+ *  `slotDurationMinutes` of one appointment. The DAILY CAPACITY is NOT part of
+ *  the public profile - it is an internal limit and is never exposed here.
+ *
  *  Failures reject with the original Axios error so callers can surface
  *  `getApiErrorMessage(error)`.
  * ============================================================================
  */
 import api, { getApiErrorMessage } from './api';
 import endpoints from './endpoints';
+import {
+    normaliseLegacyAvailabilityDays,
+    normaliseWeeklyWorkingHours,
+} from './doctorAvailabilityView';
+import {
+    DOCTOR_AVAILABILITY_SLOT_DURATIONS,
+    isValidIanaTimeZone,
+} from '../validation/schemas';
 
 /**
  * Normalises the public doctor profile.
@@ -44,6 +60,20 @@ export const normaliseDoctorProfile = (payload = {}) => ({
     // backend itself.
     consultationFee: typeof payload.consultation_fee === 'number'
         ? payload.consultation_fee
+        : null,
+    // The availability the doctor configured. The weekly schedule has the
+    // priority; the legacy weekday list stays as the fallback. The daily
+    // capacity is deliberately NOT part of the public profile.
+    weeklyWorkingHours: normaliseWeeklyWorkingHours(payload.weeklyWorkingHours),
+    availability: normaliseLegacyAvailabilityDays(payload.availability),
+    timeZone:
+        typeof payload.timeZone === 'string' && isValidIanaTimeZone(payload.timeZone)
+            ? payload.timeZone.trim()
+            : '',
+    slotDurationMinutes: DOCTOR_AVAILABILITY_SLOT_DURATIONS.includes(
+        payload.slotDurationMinutes
+    )
+        ? payload.slotDurationMinutes
         : null,
 });
 

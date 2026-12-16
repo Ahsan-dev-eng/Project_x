@@ -14,6 +14,19 @@ jest.mock('../../../services/doctorDashboardService', () => ({
         error?.response?.data?.error || error?.message || fallback,
 }));
 
+// The payment state is owned by the backend, so the page only reads the
+// `paymentStatus` the API returned. The shared helpers turn it into a label
+// and a tone.
+jest.mock('../../../services/appointmentService', () => ({
+    __esModule: true,
+    appointmentPaymentLabel: (status) =>
+        ({ pending: 'Payment pending', paid: 'Paid' }[status] || 'Unknown payment status'),
+    appointmentPaymentTone: () => 'default',
+}));
+
+// The service is mocked, so the fixture is already a NORMALISED appointment:
+// it carries the legacy `status`, the canonical `appointmentStatus` and the
+// `bookingStatusLabel` the normaliser derived from it.
 const appointment = (overrides = {}) => ({
     _id: 'appointment-1',
     doctorId: 'doctor-1',
@@ -21,6 +34,9 @@ const appointment = (overrides = {}) => ({
     date: '2026-12-03T00:00:00.000Z',
     time: '09:30',
     status: 'Pending',
+    appointmentStatus: 'Reserved',
+    bookingStatusLabel: 'Pending',
+    paymentStatus: 'pending',
     patient: { name: 'Pat Patient', email: 'patient@example.com' },
     ...overrides,
 });
@@ -102,12 +118,22 @@ describe('DoctorAppointments listing', () => {
         expect(screen.getAllByText('patient@example.com').length).toBeGreaterThan(0);
     });
 
-    test('renders the Pending and the Paid status', async () => {
+    test('renders the canonical booking label of every appointment', async () => {
         fetchDoctorAppointments.mockResolvedValue(
             response({
                 appointments: [
+                    // A reserved appointment reads "Pending".
                     appointment(),
-                    appointment({ _id: 'appointment-2', status: 'Paid' }),
+                    // A confirmed appointment reads "Booked". The legacy
+                    // status stays "Paid", which must never become the
+                    // booking label.
+                    appointment({
+                        _id: 'appointment-2',
+                        status: 'Paid',
+                        appointmentStatus: 'Confirmed',
+                        bookingStatusLabel: 'Booked',
+                        paymentStatus: 'paid',
+                    }),
                 ],
             })
         );
@@ -115,7 +141,76 @@ describe('DoctorAppointments listing', () => {
         renderPage();
 
         expect(await screen.findAllByText('Pending')).not.toHaveLength(0);
+        expect(screen.getAllByText('Booked')).not.toHaveLength(0);
+    });
+
+    test('shows the booking label in the desktop table and in the mobile card', async () => {
+        fetchDoctorAppointments.mockResolvedValue(
+            response({
+                appointments: [
+                    appointment({
+                        appointmentStatus: 'Confirmed',
+                        bookingStatusLabel: 'Booked',
+                    }),
+                ],
+            })
+        );
+
+        renderPage();
+
+        // The table and the card list are both rendered, so the label appears
+        // once in each of them.
+        expect(await screen.findAllByText('Booked')).toHaveLength(2);
+    });
+
+    test('never falls back to the legacy status when the canonical one is missing', async () => {
+        fetchDoctorAppointments.mockResolvedValue(
+            response({
+                appointments: [
+                    appointment({
+                        status: 'Paid',
+                        appointmentStatus: null,
+                        bookingStatusLabel: 'Unknown',
+                    }),
+                ],
+            })
+        );
+
+        renderPage();
+
+        expect(await screen.findAllByText('Unknown')).not.toHaveLength(0);
+        expect(screen.queryAllByText('Paid')).toHaveLength(0);
+    });
+
+    test('shows the payment status the backend reported for every appointment', async () => {
+        fetchDoctorAppointments.mockResolvedValue(
+            response({
+                appointments: [
+                    appointment({ _id: 'appointment-1', paymentStatus: 'pending' }),
+                    // The booking label stays "Pending" on purpose, so the
+                    // "Paid" chip can only come from the payment status.
+                    appointment({ _id: 'appointment-2', paymentStatus: 'paid' }),
+                ],
+            })
+        );
+
+        renderPage();
+
+        expect(await screen.findAllByText('Payment pending')).not.toHaveLength(0);
         expect(screen.getAllByText('Paid')).not.toHaveLength(0);
+    });
+
+    test('never reports an appointment without a payment status as paid', async () => {
+        fetchDoctorAppointments.mockResolvedValue(
+            response({
+                appointments: [appointment({ paymentStatus: undefined })],
+            })
+        );
+
+        renderPage();
+
+        expect(await screen.findAllByText('Unknown payment status')).not.toHaveLength(0);
+        expect(screen.queryAllByText('Paid')).toHaveLength(0);
     });
 
     test('never offers a status the backend does not store', async () => {

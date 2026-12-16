@@ -91,6 +91,28 @@ describe('Admin order actions', () => {
         await waitFor(() => expect(markCodOrderPaid).toHaveBeenCalledWith('order-1'));
     });
 
+    test('offers Shipped for a pending order and submits the direct transition', async () => {
+        updateOrderFulfillment.mockResolvedValue({
+            orderId: 'order-1',
+            fulfillmentStatus: 'shipped',
+            paymentStatus: 'pending',
+        });
+
+        renderPage();
+        await screen.findByText('Jane Doe');
+
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Fulfillment' }));
+        const shippedOption = await screen.findByRole('option', { name: 'Shipped' });
+        expect(screen.getByRole('option', { name: 'Confirmed' })).toBeInTheDocument();
+
+        fireEvent.click(shippedOption);
+
+        await waitFor(() => expect(updateOrderFulfillment).toHaveBeenCalledWith(
+            'order-1',
+            'shipped'
+        ));
+    });
+
     test('does not expose fulfillment actions outside the backend state machine', async () => {
         fetchAdminOrders.mockResolvedValue({
             orders: [{

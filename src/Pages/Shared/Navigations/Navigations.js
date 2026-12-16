@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-    AppBar, Toolbar, Typography, Button, IconButton, Drawer, TextField,
-    Box, Container, Badge, Stack,
+    AppBar, Toolbar, Typography, Button, IconButton, Drawer,
+    Box, Container, Badge, Stack, Tooltip,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import Home from '@mui/icons-material/Home';
@@ -11,6 +11,8 @@ import MedicalServices from '@mui/icons-material/MedicalServices';
 import Dashboard from '@mui/icons-material/Dashboard';
 import LocalHospital from '@mui/icons-material/LocalHospital';
 import LocalPharmacy from '@mui/icons-material/LocalPharmacy';
+import LoginIcon from '@mui/icons-material/Login';
+import LogoutIcon from '@mui/icons-material/Logout';
 import { NavLink, useNavigate } from 'react-router-dom';
 import NavDrawer from '../../../components/layout/NavDrawer';
 import useAuth from '../../../Hooks/useAuth';
@@ -29,18 +31,8 @@ const Navigations = () => {
     const { count } = useCart();
     const navigate = useNavigate();
     const [mobileOpen, setMobileOpen] = useState(false);
-    const [searchQuery, setSearchQuery] = useState('');
 
     const toggleDrawer = () => setMobileOpen((prev) => !prev);
-
-    const handleSearch = (e) => {
-        e.preventDefault();
-        const query = searchQuery.trim();
-        if (query) {
-            navigate(`/search/${encodeURIComponent(query)}`);
-            setSearchQuery('');
-        }
-    };
 
     /**
      * Signs the user out and returns to the login page.
@@ -129,50 +121,53 @@ const Navigations = () => {
                             </Typography>
                         </Stack>
 
-                        {/* Search: full on desktop, hidden on mobile */}
-                        <Box
-                            component="form"
-                            role="search"
-                            aria-label="Navigation medicine search"
-                            onSubmit={handleSearch}
-                            sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, flexGrow: 1, maxWidth: 520, mx: 2 }}
-                        >
-                            <TextField
-                                variant="outlined"
-                                placeholder="Search medicines…"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                size="small"
-                                fullWidth
-                                inputProps={{ 'aria-label': 'Search medicines' }}
-                            />
-                            <Button type="submit" variant="contained" sx={{ minHeight: 40, px: 2.5 }}>
-                                Search
-                            </Button>
-                        </Box>
-
                         {/* Signed-out visitors keep the login/register pair in the
-                            compact header row, exactly where it has always been. */}
+                            compact header row, exactly where it has always been.
+                            The login action is an icon-only button; the tooltip and
+                            the `aria-label` give it an accessible name.
+                            `margin-left: auto` keeps the pair pinned to the
+                            far-right edge of the bar now that the search form no
+                            longer fills the middle of the row. */}
                         {!user?.email && (
-                            <Stack direction="row" spacing={1} sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0 }}>
-                                <Button component={NavLink} to="/login" sx={{ color: 'text.primary', fontWeight: 600 }}>
-                                    Log in
-                                </Button>
+                            <Stack
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                                sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0, ml: 'auto' }}
+                            >
+                                <Tooltip title="Log in">
+                                    <IconButton
+                                        component={NavLink}
+                                        to="/login"
+                                        aria-label="Log in"
+                                        sx={{ color: 'text.primary' }}
+                                    >
+                                        <LoginIcon />
+                                    </IconButton>
+                                </Tooltip>
                                 <Button component={NavLink} to="/register" variant="contained">
                                     Create account
                                 </Button>
                             </Stack>
                         )}
 
-                        {/* Signed-in visitors get Log out pinned to the far-right edge
-                            of the bar. `margin-left: auto` absorbs the spare width so
-                            the action stays right-aligned without crowding the search
-                            form or the logo. */}
+                        {/* Signed-in visitors get the log-out action pinned to the
+                            far-right edge of the bar. `margin-left: auto` absorbs
+                            the spare width so the action stays right-aligned without
+                            crowding the logo. The icon reuses the existing logout
+                            handler, so the confirmation, error handling and redirect
+                            are unchanged. */}
                         {user?.email && (
                             <Box sx={{ display: { xs: 'none', md: 'flex' }, flexShrink: 0, ml: 'auto' }}>
-                                <Button onClick={handleLogout} sx={{ color: 'text.primary', fontWeight: 600 }}>
-                                    Log out
-                                </Button>
+                                <Tooltip title="Log out">
+                                    <IconButton
+                                        onClick={handleLogout}
+                                        aria-label="Log out"
+                                        sx={{ color: 'text.primary' }}
+                                    >
+                                        <LogoutIcon />
+                                    </IconButton>
+                                </Tooltip>
                             </Box>
                         )}
 

@@ -336,7 +336,7 @@ describe('the Admin fulfillment actions', () => {
             paymentMethod: 'cod',
             paymentStatus: 'pending',
             fulfillmentStatus: 'pending',
-        })).toEqual(['confirmed', 'cancelled']);
+        })).toEqual(['confirmed', 'shipped', 'cancelled']);
 
         expect(getOrderFulfillmentActions({
             paymentMethod: 'stripe',

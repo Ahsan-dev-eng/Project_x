@@ -336,6 +336,144 @@ export const doctorApplicationSchema = z.object({
 });
 
 /* -------------------------------------------------------------------------
+ * Doctor profile management (Phase 1 - backend Phase 1)
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The profile photograph rules, mirrored from the backend:
+ *   - the multipart field name is `file`,
+ *   - only JPEG, PNG and WebP are accepted,
+ *   - the maximum size is 10 MB.
+ *
+ * They live in this module because it is a pure module (it only imports zod),
+ * so both the form and the API service can share them without pulling the
+ * Axios/Firebase stack into the validation layer.
+ */
+export const DOCTOR_PROFILE_IMAGE_FIELD_NAME = 'file';
+export const DOCTOR_PROFILE_IMAGE_MAX_SIZE_BYTES = 10 * 1024 * 1024;
+export const DOCTOR_PROFILE_IMAGE_ACCEPTED_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+];
+
+/** The consultation fee is in USD major units. */
+export const DOCTOR_PROFILE_FEE_MIN = 1;
+export const DOCTOR_PROFILE_FEE_MAX = 1000;
+
+/** The experience is a whole number of years. */
+export const DOCTOR_PROFILE_EXPERIENCE_MIN = 0;
+export const DOCTOR_PROFILE_EXPERIENCE_MAX = 80;
+
+/**
+ * The editable professional profile of a doctor.
+ *
+ * The limits mirror the backend validation of `PUT /doctor/profile`:
+ *   name           2-120 characters (required)
+ *   qualifications up to 500 characters
+ *   specializations up to 200 characters
+ *   contact        up to 40 characters
+ *   hospital       up to 200 characters
+ *   location       up to 200 characters
+ *   department     up to 200 characters
+ *   experience     whole number of years between 0 and 80
+ *   consultation_fee  USD between 1 and 1000, at most two decimal places
+ *
+ * The NUMERIC fields stay STRINGS in the form. A number input would silently
+ * round `45.999` to a value the backend refuses, so the raw text is validated
+ * and only converted to a number by the service layer.
+ */
+export const doctorProfileSchema = z.object({
+    name: z
+        .string()
+        .trim()
+        .min(2, 'Name must be between 2 and 120 characters')
+        .max(120, 'Name must be between 2 and 120 characters'),
+    qualifications: z
+        .string()
+        .trim()
+        .max(500, 'Qualifications must be at most 500 characters')
+        .optional()
+        .or(z.literal('')),
+    specializations: z
+        .string()
+        .trim()
+        .max(200, 'Specialization must be at most 200 characters')
+        .optional()
+        .or(z.literal('')),
+    contact: z
+        .string()
+        .trim()
+        .max(40, 'Contact must be at most 40 characters')
+        .regex(
+            /^[+()\d\s-]*$/,
+            'Contact must contain only digits, spaces and the characters + - ( )'
+        )
+        .optional()
+        .or(z.literal('')),
+    hospital: z
+        .string()
+        .trim()
+        .max(200, 'Hospital must be at most 200 characters')
+        .optional()
+        .or(z.literal('')),
+    location: z
+        .string()
+        .trim()
+        .max(200, 'Location must be at most 200 characters')
+        .optional()
+        .or(z.literal('')),
+    department: z
+        .string()
+        .trim()
+        .max(200, 'Department must be at most 200 characters')
+        .optional()
+        .or(z.literal('')),
+    experience: z
+        .string()
+        .trim()
+        .optional()
+        .refine(
+            (value) => value === undefined || value === '' || /^\d+$/.test(value),
+            'Experience must be a whole number of years'
+        )
+        .refine(
+            (value) =>
+                value === undefined ||
+                value === '' ||
+                Number(value) >= DOCTOR_PROFILE_EXPERIENCE_MIN,
+            `Experience must be at least ${DOCTOR_PROFILE_EXPERIENCE_MIN} years`
+        )
+        .refine(
+            (value) =>
+                value === undefined ||
+                value === '' ||
+                Number(value) <= DOCTOR_PROFILE_EXPERIENCE_MAX,
+            `Experience must be between ${DOCTOR_PROFILE_EXPERIENCE_MIN} and ${DOCTOR_PROFILE_EXPERIENCE_MAX} years`
+        ),
+    consultation_fee: z
+        .string()
+        .trim()
+        .optional()
+        .refine(
+            (value) =>
+                value === undefined || value === '' || /^\d+(\.\d{1,2})?$/.test(value),
+            'Consultation fee must be a number with at most two decimal places'
+        )
+        .refine(
+            (value) =>
+                value === undefined || value === '' || Number(value) >= DOCTOR_PROFILE_FEE_MIN,
+            `Consultation fee must be at least $${DOCTOR_PROFILE_FEE_MIN}`
+        )
+        .refine(
+            (value) =>
+                value === undefined || value === '' || Number(value) <= DOCTOR_PROFILE_FEE_MAX,
+            `Consultation fee must be at most $${DOCTOR_PROFILE_FEE_MAX}`
+        ),
+});
+
+
+/* -------------------------------------------------------------------------
  * Doctor availability (Phase 5.1 - backend Phase 5)
  * ------------------------------------------------------------------------- */
 
@@ -477,6 +615,7 @@ const schemas = {
     accessGrantSchema,
     doctorApplicationSchema,
     doctorAvailabilitySchema,
+    doctorProfileSchema,
 };
 
 export default schemas;

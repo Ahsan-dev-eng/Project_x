@@ -52,8 +52,12 @@ describe('Explore category deep links', () => {
         expect(screen.getByTestId('location')).not.toHaveTextContent('category=');
         expect(screen.getByRole('combobox', { name: 'Category' })).not.toHaveTextContent('Pain Relief');
         await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+        const resetParams = api.get.mock.calls[api.get.mock.calls.length - 1][1].params;
+        // "All Categories" must OMIT the category property entirely instead of
+        // sending an empty category filter.
+        expect(resetParams).not.toHaveProperty('category');
         expect(api.get).toHaveBeenLastCalledWith(endpoints.medicines, {
-            params: expect.objectContaining({ category: '', page: 1, limit: 12 }),
+            params: expect.objectContaining({ page: 1, limit: 12 }),
         });
     });
 });

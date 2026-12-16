@@ -11,6 +11,19 @@ jest.mock('../../../services/doctorDashboardService', () => ({
         error?.response?.data?.error || error?.message || fallback,
 }));
 
+// The payment state is owned by the backend, so the view only reads the
+// `paymentStatus` the API returned. The shared helpers turn it into a label
+// and a tone.
+jest.mock('../../../services/appointmentService', () => ({
+    __esModule: true,
+    appointmentPaymentLabel: (status) =>
+        ({ pending: 'Payment pending', paid: 'Paid' }[status] || 'Unknown payment status'),
+    appointmentPaymentTone: () => 'default',
+}));
+
+// The service is mocked, so the fixture is already a NORMALISED appointment:
+// it carries the legacy `status`, the canonical `appointmentStatus` and the
+// `bookingStatusLabel` the normaliser derived from it.
 const appointment = (overrides = {}) => ({
     _id: 'appointment-1',
     doctorId: 'doctor-1',
@@ -18,6 +31,9 @@ const appointment = (overrides = {}) => ({
     date: '2026-12-03T00:00:00.000Z',
     time: '09:30',
     status: 'Pending',
+    appointmentStatus: 'Reserved',
+    bookingStatusLabel: 'Pending',
+    paymentStatus: 'pending',
     patient: { name: 'Pat Patient', email: 'patient@example.com' },
     ...overrides,
 });
@@ -71,6 +87,50 @@ describe('DoctorAppointmentDetails', () => {
         expect(screen.getByText('appointment-1')).toBeInTheDocument();
         expect(screen.getByText('3 Dec 2026')).toBeInTheDocument();
         expect(screen.getByText('9:30 AM')).toBeInTheDocument();
+    });
+
+    test('shows the payment status the backend reported', async () => {
+        fetchDoctorAppointment.mockResolvedValue(
+            appointment({ status: 'Pending', paymentStatus: 'paid' })
+        );
+
+        renderPage();
+
+        // The booking label stays "Pending" on purpose, so the "Paid" chip
+        // can only come from the payment status.
+        expect(await screen.findAllByText('Paid')).not.toHaveLength(0);
+        expect(screen.getByRole('group', { name: 'Payment status' })).toHaveTextContent('Paid');
+    });
+
+    test('shows the canonical booking label in the chip and in the status field', async () => {
+        fetchDoctorAppointment.mockResolvedValue(
+            appointment({
+                status: 'Paid',
+                appointmentStatus: 'Confirmed',
+                bookingStatusLabel: 'Booked',
+            })
+        );
+
+        renderPage();
+
+        expect(await screen.findAllByText('Booked')).not.toHaveLength(0);
+        expect(screen.getByRole('group', { name: 'Status' })).toHaveTextContent('Booked');
+    });
+
+    test('never falls back to the legacy status when the canonical one is missing', async () => {
+        fetchDoctorAppointment.mockResolvedValue(
+            appointment({
+                status: 'Paid',
+                appointmentStatus: null,
+                bookingStatusLabel: 'Unknown',
+            })
+        );
+
+        renderPage();
+
+        expect(await screen.findAllByText('Unknown')).not.toHaveLength(0);
+        expect(screen.getByRole('group', { name: 'Status' })).toHaveTextContent('Unknown');
+        expect(screen.queryAllByText('Paid')).toHaveLength(0);
     });
 
     test('reuses the appointment of the list instead of asking again', async () => {

@@ -28,6 +28,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import EmptyState from '../../../components/healthRecords/EmptyState';
 import ErrorState from '../../../components/healthRecords/ErrorState';
 import LoadingState from '../../../components/healthRecords/LoadingState';
+import AvailabilityPill from '../../../components/ui/AvailabilityPill';
 import DoctorAppointmentStatusChip from './DoctorAppointmentStatusChip';
 import {
     formatAppointmentDate,
@@ -40,6 +41,10 @@ import {
     DOCTOR_APPOINTMENT_STATUSES,
     fetchDoctorAppointments,
 } from '../../../services/doctorDashboardService';
+import {
+    appointmentPaymentLabel,
+    appointmentPaymentTone,
+} from '../../../services/appointmentService';
 
 /**
  * The label of every sort order the backend accepts.
@@ -87,9 +92,25 @@ const patientEmailOf = (appointment) =>
  * receives the appointments of another doctor and never filters them in the
  * browser.
  *
- * There is deliberately NO action that changes an appointment: the backend
- * only writes the `Pending` and `Paid` states, and the doctor facing
- * endpoints are read only.
+ * TWO STATES, TWO CHIPS
+ * ----------------------
+ * The BOOKING status and the PAYMENT status are two different things, so they
+ * are shown as two separate chips. The booking chip is driven ONLY by the
+ * canonical `appointmentStatus` the backend returned, through the
+ * `bookingStatusLabel` the normaliser derived from it: a reserved appointment
+ * reads "Pending" and a confirmed one reads "Booked". The payment chip is
+ * driven ONLY by the `paymentStatus` the backend returned: a `paid`
+ * appointment reads "Paid" and a `pending` one reads "Payment pending".
+ *
+ * Neither state is ever derived from the other - a booked appointment is not
+ * a paid one, and a paid appointment is not automatically a booked one. An
+ * appointment whose booking state the backend did not report reads "Unknown"
+ * instead of a false "Booked", and an appointment whose payment state the
+ * backend did not report reads "Unknown payment status" instead of a false
+ * "Paid".
+ *
+ * There is deliberately NO action that changes an appointment: the doctor
+ * facing endpoints are read only and no payment action is offered here.
  */
 const DoctorAppointments = () => {
     const navigate = useNavigate();
@@ -442,9 +463,23 @@ const DoctorAppointments = () => {
                                                 </Typography>
                                             </TableCell>
                                             <TableCell>
-                                                <DoctorAppointmentStatusChip
-                                                    status={appointment.status}
-                                                />
+                                                <Stack
+                                                    direction="row"
+                                                    spacing={1}
+                                                    sx={{ flexWrap: 'wrap', gap: 0.5 }}
+                                                >
+                                                    <DoctorAppointmentStatusChip
+                                                        status={appointment.bookingStatusLabel}
+                                                    />
+                                                    <AvailabilityPill
+                                                        label={appointmentPaymentLabel(
+                                                            appointment.paymentStatus
+                                                        )}
+                                                        tone={appointmentPaymentTone(
+                                                            appointment.paymentStatus
+                                                        )}
+                                                    />
+                                                </Stack>
                                             </TableCell>
                                             <TableCell align="right">
                                                 <Button
@@ -491,7 +526,19 @@ const DoctorAppointments = () => {
                                             {patientEmailOf(appointment)}
                                         </Typography>
                                     </Box>
-                                    <DoctorAppointmentStatusChip status={appointment.status} />
+                                    <Stack
+                                        direction="row"
+                                        spacing={1}
+                                        sx={{ flexWrap: 'wrap', gap: 0.5, justifyContent: 'flex-end' }}
+                                    >
+                                        <DoctorAppointmentStatusChip
+                                            status={appointment.bookingStatusLabel}
+                                        />
+                                        <AvailabilityPill
+                                            label={appointmentPaymentLabel(appointment.paymentStatus)}
+                                            tone={appointmentPaymentTone(appointment.paymentStatus)}
+                                        />
+                                    </Stack>
                                 </Stack>
 
 

@@ -16,6 +16,21 @@
  *
  *  A LEGACY order predates the canonical lifecycle, so it keeps the single
  *  legacy status chip it always had.
+ *
+ *  THE INVOICE
+ *  -----------
+ *  The invoice of a medicine order is owned by the backend. The page reads
+ *  its metadata through `GET /orders/invoice/:orderId` and streams its PDF
+ *  through `GET /orders/invoice/:orderId/download`, both through the
+ *  authenticated API client.
+ *
+ *  - The invoice number and the payment state are the values the BACKEND
+ *    reported. They are never formatted or invented here.
+ *  - A cash-on-delivery invoice starts out PENDING and only turns into PAID
+ *    once an administrator records the collected cash. A Refresh asks the
+ *    backend again, so the patient sees the new state.
+ *  - Only a COMPLETED invoice exposes the download action.
+ *  - A LEGACY order has no invoice, so it is never even asked for one.
  * ============================================================================
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
@@ -38,7 +53,6 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import CreditCard from '@mui/icons-material/CreditCard';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import swal from '../../../services/notification';
-import { payForOrder } from '../../../services/payments';
 import AvailabilityPill from '../../../components/ui/AvailabilityPill';
 import {
     canCancelOrder,
@@ -53,6 +67,15 @@ import {
     orderPaymentTone,
 } from '../../../services/orderService';
 import OrderDetailsDialog from '../../../components/orders/OrderDetailsDialog';
+import OrderInvoicePanel from '../../../components/orders/OrderInvoicePanel';
+import {
+    buildOrderInvoiceFileName,
+    describeOrderInvoiceError,
+    downloadOrderInvoice,
+    fetchOrderInvoice,
+    isOrderInvoiceDownloadable,
+    isOrderInvoiceEligible,
+} from '../../../services/orderInvoiceService';
 
 const MyOrders = () => {
     const { user, isLoading: authLoading } = useAuth();
@@ -68,6 +91,214 @@ const MyOrders = () => {
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState('');
 
+    /* ---------------------------------------------------------------------
+     *  THE INVOICE OF A MEDICINE ORDER
+     *
+     *  The invoice is owned by the backend. The page only READS its metadata
+     *  and streams its PDF through the authenticated API client.
+     *
+     *  - The metadata is cached per order, so a re-render never asks the
+     *    backend for the very same invoice twice.
+     *  - A request that is already in flight is never repeated.
+     *  - A Retry deliberately bypasses the cache, so a pending invoice can be
+     *    re-read and a cash-on-delivery invoice can turn into PAID once an
+     *    administrator records the collected cash.
+     *  - ONE failed invoice request never breaks the rest of the order list.
+     * ------------------------------------------------------------------ */
+
+    /** The invoice metadata of the orders, keyed by the order id. */
+    const [invoiceMetadata, setInvoiceMetadata] = useState({});
+    /** The orders whose invoice metadata is being fetched right now. */
+    const [invoiceLoading, setInvoiceLoading] = useState({});
+    /** The orders whose invoice metadata could not be read. */
+    const [invoiceFailed, setInvoiceFailed] = useState({});
+    /** The visible download failure of an order, keyed by its id. */
+    const [downloadErrors, setDownloadErrors] = useState({});
+    /** The order whose invoice is being downloaded right now. */
+    const [downloadingId, setDownloadingId] = useState('');
+
+    /** A late response must never write into an unmounted component. */
+    const mountedRef = useRef(true);
+    /** The metadata cache as a REF, so it survives a re-render. */
+    const invoiceMetadataRef = useRef({});
+    /** The invoice requests that are in flight, keyed by the order id. */
+    const invoiceRequestsRef = useRef({});
+    /** The order whose invoice is being downloaded right now. */
+    const downloadingRef = useRef('');
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    /**
+     * Reads the invoice metadata of ONE order from the backend.
+     *
+     * The metadata is cached per order id, so a repeated load never asks the
+     * backend for the very same invoice twice. A Retry bypasses the cache
+     * deliberately, which is what lets the patient refresh an invoice that is
+     * still `pending` or `generating` - and what lets a cash-on-delivery
+     * invoice turn into PAID once an administrator recorded the cash.
+     *
+     * @param {string} orderId the order id
+     * @param {{force?: boolean}} [options] `force` bypasses the cache
+     * @returns {Promise<void>} resolves when the metadata was handled
+     */
+    const fetchInvoiceMetadata = useCallback(async (orderId, options = {}) => {
+        if (!orderId) return;
+
+        // A request for this very order is already in flight, so the backend
+        // is never asked for the same invoice twice at the same time.
+        if (invoiceRequestsRef.current[orderId]) return;
+
+        // The cached metadata is reused, unless the patient asked for a refresh.
+        if (!options.force && invoiceMetadataRef.current[orderId]) return;
+
+        invoiceRequestsRef.current[orderId] = true;
+        setInvoiceLoading((current) => ({ ...current, [orderId]: true }));
+        setInvoiceFailed((current) => {
+            if (!current[orderId]) return current;
+            const next = { ...current };
+            delete next[orderId];
+            return next;
+        });
+
+        try {
+            const metadata = await fetchOrderInvoice(orderId);
+            if (!mountedRef.current) return;
+
+            invoiceMetadataRef.current = {
+                ...invoiceMetadataRef.current,
+                [orderId]: metadata,
+            };
+            setInvoiceMetadata(invoiceMetadataRef.current);
+        } catch (err) {
+            if (!mountedRef.current) return;
+            console.error(
+                'Error fetching the order invoice:',
+                err?.response?.data || err.message
+            );
+            // A missing invoice (a 404) and a failed request are reported the
+            // same way: the patient simply cannot see an invoice right now.
+            // The ORDER LIST is never affected by a single failed invoice.
+            const next = { ...invoiceMetadataRef.current };
+            delete next[orderId];
+            invoiceMetadataRef.current = next;
+            setInvoiceMetadata(invoiceMetadataRef.current);
+            setInvoiceFailed((current) => ({ ...current, [orderId]: true }));
+        } finally {
+            delete invoiceRequestsRef.current[orderId];
+            if (mountedRef.current) {
+                setInvoiceLoading((current) => {
+                    if (!current[orderId]) return current;
+                    const next = { ...current };
+                    delete next[orderId];
+                    return next;
+                });
+            }
+        }
+    }, []);
+
+    /**
+     * Loads the invoice metadata of every ELIGIBLE order of the list.
+     *
+     * A LEGACY order predates the canonical lifecycle and has no
+     * `paymentMethod`, so it is never asked for an invoice. A canonical order
+     * of an unsupported payment method is skipped for the same reason.
+     *
+     * @param {Array<object>} orders the orders of the list
+     * @param {{force?: boolean}} [options] `force` bypasses the cache
+     */
+    const loadInvoicesForOrders = useCallback((orders = [], options = {}) => {
+        (Array.isArray(orders) ? orders : [])
+            .filter((order) => isOrderInvoiceEligible(order))
+            .forEach((order) => fetchInvoiceMetadata(order._id, options));
+    }, [fetchInvoiceMetadata]);
+
+    /**
+     * Downloads the generated invoice PDF of ONE order.
+     *
+     * The PDF is NEVER generated in the browser: the bytes are streamed
+     * through the authenticated API and handed to the browser as a temporary
+     * object URL, which is revoked as soon as the browser has taken the file.
+     *
+     * Only a COMPLETED invoice is downloadable, so the action is refused for
+     * every other generation state.
+     */
+    const handleDownloadInvoice = useCallback(async (order) => {
+        const orderId = order?._id;
+        const metadata = invoiceMetadataRef.current[orderId];
+
+        // Only a COMPLETED invoice can be downloaded.
+        if (!metadata || !isOrderInvoiceDownloadable(metadata)) return;
+
+        // A download is already running, so the patient cannot start a second
+        // one while the first is still in flight.
+        if (downloadingRef.current) return;
+
+        downloadingRef.current = orderId;
+        setDownloadingId(orderId);
+        setDownloadErrors((current) => {
+            if (!current[orderId]) return current;
+            const next = { ...current };
+            delete next[orderId];
+            return next;
+        });
+
+        try {
+            const blob = await downloadOrderInvoice(orderId);
+            if (!blob || typeof blob.size !== 'number' || blob.size === 0) {
+                throw new Error('The invoice file was empty.');
+            }
+
+            // A JSON or text body is never handed to the browser as a PDF.
+            const contentType = String(blob.type || '').toLowerCase();
+            if (contentType.includes('json') || contentType.startsWith('text/')) {
+                throw new Error('The invoice response was not a PDF.');
+            }
+
+            // The invoice number is the number the BACKEND reported. It is
+            // never formatted, shortened or invented here.
+            const fileName = buildOrderInvoiceFileName(metadata.invoiceNumber, orderId);
+
+            const objectUrl = window.URL.createObjectURL(blob);
+            try {
+                const link = document.createElement('a');
+                link.href = objectUrl;
+                link.download = fileName;
+                link.rel = 'noopener';
+                link.style.display = 'none';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } finally {
+                // The object URL is revoked AFTER the browser has taken the
+                // file, so the download is never interrupted and the bytes
+                // never stay reachable.
+                window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 0);
+            }
+        } catch (err) {
+            console.error(
+                'Error downloading the order invoice:',
+                err?.response?.data || err.message
+            );
+            // The failure is VISIBLE. The backend detail is never shown, so no
+            // storage detail, no internal key and no raw error can leak.
+            if (mountedRef.current) {
+                setDownloadErrors((current) => ({
+                    ...current,
+                    [orderId]:
+                        'The invoice could not be downloaded. Please try again in a moment.',
+                }));
+            }
+        } finally {
+            downloadingRef.current = '';
+            if (mountedRef.current) setDownloadingId('');
+        }
+    }, []);
+
     const fetchOrders = useCallback(async () => {
         if (!user?.email) {
             setError('User not authenticated. Please log in.');
@@ -79,6 +310,13 @@ const MyOrders = () => {
             const orders = await fetchOrdersByEmail(user.email);
             setOrdersInfo(orders);
             setError('');
+            // The invoice of an eligible order is read from the backend. The
+            // request is made once per order and is cached, so a re-render
+            // never asks for the very same invoice again. The list itself is
+            // re-read on every explicit refresh, so the invoices are read
+            // again with it - a cash-on-delivery invoice can turn into PAID
+            // while the patient is on the page.
+            loadInvoicesForOrders(orders, { force: true });
         } catch (err) {
             console.error('Error fetching orders:', err);
             setError(
@@ -90,7 +328,7 @@ const MyOrders = () => {
         } finally {
             setLoading(false);
         }
-    }, [user?.email]);
+    }, [user?.email, loadInvoicesForOrders]);
 
     useEffect(() => {
         if (!authLoading && user?.email) {
@@ -178,72 +416,6 @@ const MyOrders = () => {
             setDetailLoading(false);
         }
     }, []);
-
-    const handleMakePayment = useCallback(
-        async (orderId) => {
-            const order = ordersInfo.find((item) => item._id === orderId);
-            if (!order) {
-                await swal.fire({
-                    title: 'Error!',
-                    text: 'Order not found. Please refresh and try again.',
-                    icon: 'error',
-                    timer: 3000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                    background: '#f0fff4',
-                    iconColor: '#d33',
-                });
-                return;
-            }
-
-            const result = await swal.fire({
-                title: 'Proceed to Payment?',
-                text: `Pay $${Number(order.total_price).toFixed(2)} for order ${orderId}?`,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonColor: '#3085d6',
-                cancelButtonColor: '#d33',
-                confirmButtonText: 'Yes, pay!',
-                background: '#f0fff4',
-                iconColor: '#1976d2',
-            });
-
-            if (!result.isConfirmed) return;
-
-            try {
-                await payForOrder(order, user.email);
-                setOrdersInfo((currentOrders) => currentOrders.map((item) => (
-                    item._id === orderId ? { ...item, status: 'Paid' } : item
-                )));
-                await swal.fire({
-                    title: 'Payment Successful!',
-                    text: `Payment for order ${orderId} was processed successfully.`,
-                    icon: 'success',
-                    timer: 3000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                    background: '#f0fff4',
-                    iconColor: '#2e7d32',
-                });
-            } catch (err) {
-                console.error('Error paying for order:', err);
-                await swal.fire({
-                    title: 'Payment Failed',
-                    text: err.response?.data?.error || err.message || 'Failed to process payment.',
-                    icon: 'error',
-                    timer: 3000,
-                    showConfirmButton: false,
-                    toast: true,
-                    position: 'top-end',
-                    background: '#f0fff4',
-                    iconColor: '#d33',
-                });
-            }
-        },
-        [ordersInfo, user.email]
-    );
 
     if (authLoading) {
         return (
@@ -502,6 +674,22 @@ const MyOrders = () => {
                                                 ?? (order.totalPrice != null ? order.totalPrice.toFixed(2) : '0.00')
                                             )}
                                         </Typography>
+                                        {/* The invoice of an eligible order. It is rendered only
+                                            for a canonical order of a supported payment method,
+                                            so a legacy order never shows a broken or
+                                            misleading download action. */}
+                                        {isOrderInvoiceEligible(order) && (
+                                            <OrderInvoicePanel
+                                                orderId={order._id}
+                                                invoice={invoiceMetadata[order._id] || null}
+                                                loading={Boolean(invoiceLoading[order._id])}
+                                                failed={Boolean(invoiceFailed[order._id])}
+                                                downloading={downloadingId === order._id}
+                                                downloadError={downloadErrors[order._id] || ''}
+                                                onRefresh={() => fetchInvoiceMetadata(order._id, { force: true })}
+                                                onDownload={() => handleDownloadInvoice(order)}
+                                            />
+                                        )}
                                         <Box sx={{ mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                                             <Button
                                                 onClick={() => handleCancelNow(order._id, order)}
@@ -536,28 +724,6 @@ const MyOrders = () => {
                                             >
                                                 View details
                                             </Button>
-                                            {!isCanonicalOrder(order) && (
-                                                <Button
-                                                    onClick={() => handleMakePayment(order._id)}
-                                                    variant="contained"
-                                                    color="success"
-                                                    size="small"
-                                                    disabled={order.status === 'Paid' || order.status === 'Shipped'}
-                                                    startIcon={<CreditCard />}
-                                                    sx={{
-                                                        px: 3,
-                                                        borderRadius: 2,
-                                                        '&:hover': {
-                                                            transform: 'scale(1.05)',
-                                                            boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-                                                        },
-                                                        transition: 'transform 0.3s ease, box-shadow 0.3s ease',
-                                                    }}
-                                                    aria-label={`Make payment for order ${order._id}`}
-                                                >
-                                                    Make Payment
-                                                </Button>
-                                            )}
                                         </Box>
                                     </CardContent>
                                 </Card>

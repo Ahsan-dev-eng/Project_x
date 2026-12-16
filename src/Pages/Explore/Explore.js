@@ -69,11 +69,16 @@ const Explore = () => {
             search: searchQuery,
             minPrice: priceRange[0],
             maxPrice: priceRange[1],
-            category,
             sort,
             page,
             limit: ITEMS_PER_PAGE,
         };
+        // The category filter is sent ONLY when a category is selected. The
+        // backend reads a missing `category` as "no category filter", whereas
+        // an empty `category` would be a filter that matches nothing.
+        if (category) {
+            params.category = category;
+        }
         const { medicines, totalPages, error } = await fetchMedicines(params);
         setMedicineInfo(medicines);
         setTotalPages(totalPages);

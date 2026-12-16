@@ -90,7 +90,7 @@ export const ORDER_FULFILLMENT_STATUSES = [
  * order whose refund is pending.
  */
 export const ORDER_FULFILLMENT_TRANSITIONS = {
-    pending: ['confirmed', 'cancelled'],
+    pending: ['confirmed', 'shipped', 'cancelled'],
     confirmed: ['shipped', 'cancelled'],
     shipped: ['delivered'],
     delivered: [],
